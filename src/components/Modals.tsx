@@ -712,12 +712,13 @@ export const Modals: React.FC<ModalsProps> = ({
             </p>
           </div>
           <div>
-            <strong>3. Zero tracking, strict browser isolation</strong>
+            <strong>3. We only count anonymous page visits</strong>
             <p className="modal-note" style={{ marginTop: 4 }}>
-              No accounts, no cookies, no analytics, and a strict
-              Content-Security-Policy that blocks outbound data connections (
-              <code>connect-src &apos;none&apos;</code>). Only static web fonts and
-              flag icons are loaded with <code>no-referrer</code>.
+              No accounts, no cookies, and no ad trackers. We use cookieless Vercel
+              Web Analytics solely to count aggregate page visits — your calculator
+              inputs never leave this device, and our Content-Security-Policy (
+              <code>connect-src &apos;self&apos;</code>) blocks all third-party
+              outbound data connections.
             </p>
           </div>
         </div>
