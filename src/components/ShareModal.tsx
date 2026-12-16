@@ -305,11 +305,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     ctx.stroke();
 
     const footerBrand = evalData.isOnePercent
-      ? 'YNGM · We’re So Back'
-      : 'YNGM · It’s So Over';
+      ? 'YNGMI · We’re So Back'
+      : 'YNGMI · It’s So Over';
     ctx.fillStyle = '#172c23';
     ctx.font = '700 21px "DM Sans", system-ui, sans-serif';
-    ctx.fillText(footerBrand, W / 2 - 72, footY);
+    ctx.fillText(footerBrand, W / 2 - 76, footY);
   }, [
     open,
     profile,
@@ -328,7 +328,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const link = document.createElement('a');
-    link.download = `yngm-verdict-${evalData.country.code.toLowerCase()}.png`;
+    link.download = `yngmi-verdict-${evalData.country.code.toLowerCase()}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   };

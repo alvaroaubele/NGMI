@@ -165,7 +165,7 @@ export function App() {
         >
           <BrandLogo victory={evalData.isOnePercent} />
           <h1>
-            YNGM ·{' '}
+            YNGMI ·{' '}
             <em className={evalData.isOnePercent ? 'back-em' : 'over-em'}>
               {evalData.isOnePercent ? 'We’re So Back' : 'It’s So Over'}
             </em>

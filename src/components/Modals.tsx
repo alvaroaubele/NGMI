@@ -248,7 +248,7 @@ export const Modals: React.FC<ModalsProps> = ({
           <strong>Why correlation matters:</strong> Multiplying independent percentiles
           (e.g., 1% salary × 1% height = 0.01%) ignores that taller adults earn more,
           and higher earners in wealthy nations are leaner and more likely to be
-          partnered. YNGM normalizes each marginal to Z ~ N(0,1) and divides the
+          partnered. YNGMI normalizes each marginal to Z ~ N(0,1) and divides the
           weighted sum by the true correlated standard deviation{' '}
           <code>σ_corr = √(wᵀRw) = {evalData.sigmaCorrelated.toFixed(3)}</code> (vs{' '}
           <code>σ_naive = {evalData.sigmaNaive.toFixed(3)}</code>), guaranteeing that{' '}
