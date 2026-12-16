@@ -596,10 +596,12 @@ export const Modals: React.FC<ModalsProps> = ({
             </p>
           </div>
           <div>
-            <strong>3. Zero tracking, pure reality check</strong>
+            <strong>3. Zero tracking, strict browser isolation</strong>
             <p className="modal-note" style={{ marginTop: 4 }}>
-              No accounts, no cookies, no ads. Only you and the cruel mathematics of
-              the Top 1%.
+              No accounts, no cookies, no analytics, and a strict Content-Security-Policy
+              that blocks outbound data connections (<code>connect-src &apos;none&apos;</code>).
+              Only static web fonts and flag icons are loaded with{' '}
+              <code>no-referrer</code>.
             </p>
           </div>
         </div>

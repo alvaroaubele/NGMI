@@ -35,11 +35,12 @@ export const BrandLogo: React.FC<{ victory: boolean }> = ({ victory }) => (
 export const FlagIcon: React.FC<{ code: string; name?: string }> = ({ code, name }) => {
   const [failed, setFailed] = useState(false);
   const lower = code.toLowerCase();
+  const validIso2 = /^[a-z]{2}$/.test(lower);
 
-  if (failed) {
+  if (failed || !validIso2) {
     return (
       <span className="flag-chip" aria-hidden="true" title={name}>
-        {code.toUpperCase()}
+        {code.slice(0, 2).toUpperCase()}
       </span>
     );
   }
@@ -50,6 +51,8 @@ export const FlagIcon: React.FC<{ code: string; name?: string }> = ({ code, name
         src={`https://flagcdn.com/w40/${lower}.png`}
         alt=""
         loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
       />
     </span>

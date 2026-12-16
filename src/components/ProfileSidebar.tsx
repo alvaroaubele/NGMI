@@ -207,6 +207,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
                 <div className="country-search-box">
                   <input
                     type="text"
+                    maxLength={60}
                     className="country-search-input"
                     placeholder={`Search ${COUNTRIES.length} countries...`}
                     value={countryQuery}
@@ -257,6 +258,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
                 className="field-input"
                 type="text"
                 inputMode="numeric"
+                maxLength={2}
                 value={focusedField === 'age' ? draftValue : String(profile.age)}
                 onFocus={() => {
                   setFocusedField('age');
@@ -330,6 +332,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
               className="field-input"
               type="text"
               inputMode="decimal"
+              maxLength={12}
               value={focusedField === 'income' ? draftValue : formattedIncome}
               onFocus={() => {
                 setFocusedField('income');
@@ -422,6 +425,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
                   className="field-input"
                   type="text"
                   inputMode="numeric"
+                  maxLength={1}
                   value={focusedField === 'ft' ? draftValue : String(ft)}
                   onFocus={() => {
                     setFocusedField('ft');
@@ -456,6 +460,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
                   className="field-input"
                   type="text"
                   inputMode="decimal"
+                  maxLength={4}
                   value={focusedField === 'in' ? draftValue : String(inches)}
                   onFocus={() => {
                     setFocusedField('in');
@@ -491,6 +496,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
                 className="field-input"
                 type="text"
                 inputMode="decimal"
+                maxLength={5}
                 value={focusedField === 'cm' ? draftValue : String(cmDisplay)}
                 onFocus={() => {
                   setFocusedField('cm');
@@ -553,6 +559,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
               className="field-input"
               type="text"
               inputMode="decimal"
+              maxLength={6}
               value={focusedField === 'weight' ? draftValue : String(weightDisplay)}
               onFocus={() => {
                 setFocusedField('weight');

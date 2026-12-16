@@ -322,6 +322,7 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
             <SearchIcon />
             <input
               type="text"
+              maxLength={60}
               placeholder={`Search (${COUNTRIES.length - 1})`}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
