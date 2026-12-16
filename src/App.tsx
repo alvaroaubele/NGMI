@@ -1,13 +1,20 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { COUNTRIES, COUNTRY_BY_CODE } from './data/countries';
 import {
+  evaluateInsideOnePercent,
   evaluateProfileForCountry,
   percentileToIncome,
   usdMonthlyToDisplayAmount,
   type UserProfile,
 } from './math/statistics';
 import { CountriesSection } from './components/CountriesSection';
-import { BookIcon, BrandLogo, ShareIcon, ShieldIcon } from './components/Icons';
+import {
+  BookIcon,
+  BrandLogo,
+  ChevronRightIcon,
+  ShareIcon,
+  ShieldIcon,
+} from './components/Icons';
 import { type GlobalModalKind, Modals } from './components/Modals';
 import { ProfileSidebar } from './components/ProfileSidebar';
 import { ResultCards } from './components/ResultCards';
@@ -33,6 +40,7 @@ const DEFAULT_PROFILE: UserProfile = {
 export function App() {
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [modal, setModal] = useState<GlobalModalKind>(null);
+  const [insideMode, setInsideMode] = useState<boolean>(false);
 
   const country = COUNTRY_BY_CODE[profile.countryCode] ?? COUNTRY_BY_CODE.US;
 
@@ -40,6 +48,46 @@ export function App() {
     () => evaluateProfileForCountry(profile, country),
     [profile, country]
   );
+
+  const insideEval = useMemo(
+    () => evaluateInsideOnePercent(profile, evalData),
+    [profile, evalData]
+  );
+
+  // Sync URL hash (#inside-1pct) when user uses browser Back/Forward
+  useEffect(() => {
+    const syncFromHash = () => {
+      if (window.location.hash === '#inside-1pct') {
+        if (evalData.isOnePercent) {
+          setInsideMode(true);
+        } else {
+          window.history.replaceState(null, '', '#all');
+          setInsideMode(false);
+        }
+      } else {
+        setInsideMode(false);
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [evalData.isOnePercent]);
+
+  const handleEnterInsideMode = () => {
+    if (!evalData.isOnePercent) return;
+    setInsideMode(true);
+    if (window.location.hash !== '#inside-1pct') {
+      window.history.pushState(null, '', '#inside-1pct');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleExitInsideMode = () => {
+    setInsideMode(false);
+    if (window.location.hash === '#inside-1pct') {
+      window.history.pushState(null, '', '#all');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const handleUpdate = (patch: Partial<UserProfile>) => {
     setProfile((prev) => ({ ...prev, ...patch }));
@@ -49,7 +97,6 @@ export function App() {
     const nextCountry = COUNTRY_BY_CODE[nextCode];
     if (!nextCountry) return;
     setProfile((prev) => {
-      // Preserve current USD purchasing input cleanly when switching country
       const currCountry = COUNTRY_BY_CODE[prev.countryCode] ?? COUNTRY_BY_CODE.US;
       const currentUsdMonthly =
         prev.incomeCurrency === 'USD'
@@ -77,6 +124,10 @@ export function App() {
 
   const handleReset = () => {
     setProfile(DEFAULT_PROFILE);
+    setInsideMode(false);
+    if (window.location.hash === '#inside-1pct') {
+      window.history.replaceState(null, '', '#all');
+    }
   };
 
   const handleRandomProfile = () => {
@@ -87,7 +138,6 @@ export function App() {
     const usdMo = percentileToIncome(pInc, pick.incomeUsdMo, pick.paretoAlpha);
     const htMean = sex === 'm' ? pick.heightCm.m : pick.heightCm.f;
     const htSd = sex === 'm' ? 7.0 : 6.4;
-    // Box-Muller normal sample
     const u1 = Math.max(1e-6, Math.random());
     const u2 = Math.random();
     const zHt = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
@@ -126,7 +176,6 @@ export function App() {
   const handleSimulateOnePercent = () => {
     const htMean = profile.sex === 'm' ? country.heightCm.m : country.heightCm.f;
     const htSd = profile.sex === 'm' ? 7.0 : 6.4;
-    // ~96th percentile height + optimal athletic BMI + ~98.5th percentile income + married
     const heightCm = Math.round((htMean + 1.75 * htSd) * 10) / 10;
     const optBmi = profile.sex === 'm' ? 22.5 : 21.1;
     const weightKg = Math.round(optBmi * Math.pow(heightCm / 100, 2) * 10) / 10;
@@ -146,11 +195,19 @@ export function App() {
 
   const handleApplyMinTop1Income = () => {
     if (evalData.requiredIncomeForTop1UsdMo === null) return;
-    // Add 1% safety nudge so rounding lands clearly inside <= 1.00%
     const targetUsdMo = evalData.requiredIncomeForTop1UsdMo * 1.02;
     const dispAmt = Math.ceil(usdMonthlyToDisplayAmount(targetUsdMo, profile, country));
     setProfile((prev) => ({ ...prev, incomeAmount: dispAmt }));
   };
+
+  const handleApplyMinTop001Income = () => {
+    if (insideEval.requiredIncomeForTop001UsdMo === null) return;
+    const targetUsdMo = insideEval.requiredIncomeForTop001UsdMo * 1.03;
+    const dispAmt = Math.ceil(usdMonthlyToDisplayAmount(targetUsdMo, profile, country));
+    setProfile((prev) => ({ ...prev, incomeAmount: dispAmt }));
+  };
+
+  const logoVictory = insideMode ? insideEval.isTopOneOfOne : evalData.isOnePercent;
 
   return (
     <div className="page-shell">
@@ -163,12 +220,22 @@ export function App() {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
         >
-          <BrandLogo victory={evalData.isOnePercent} />
+          <BrandLogo victory={logoVictory} />
           <h1>
             YNGMI ·{' '}
-            <em className={evalData.isOnePercent ? 'back-em' : 'over-em'}>
-              {evalData.isOnePercent ? 'We’re So Back' : 'It’s So Over'}
-            </em>
+            {insideMode ? (
+              !evalData.isOnePercent ? (
+                <em className="over-em">Evicted</em>
+              ) : insideEval.isTopOneOfOne ? (
+                <em className="back-em">Top 0.01%</em>
+              ) : (
+                <em className="inside-em">Inside the 1%</em>
+              )
+            ) : (
+              <em className={evalData.isOnePercent ? 'back-em' : 'over-em'}>
+                {evalData.isOnePercent ? 'We’re So Back' : 'It’s So Over'}
+              </em>
+            )}
           </h1>
         </a>
 
@@ -191,9 +258,38 @@ export function App() {
             <span>Math &amp; sources</span>
           </button>
 
+          {!insideMode && evalData.isOnePercent && (
+            <a
+              href="#inside-1pct"
+              id="link-topbar-inside-1pct"
+              className="topbar-inside-link"
+              onClick={(e) => {
+                e.preventDefault();
+                handleEnterInsideMode();
+              }}
+            >
+              <span>Inside the 1%</span>
+              <ChevronRightIcon size={14} />
+            </a>
+          )}
+
+          {insideMode && (
+            <a
+              href="#all"
+              id="link-topbar-exit-inside-1pct"
+              className="topbar-inside-link exit"
+              onClick={(e) => {
+                e.preventDefault();
+                handleExitInsideMode();
+              }}
+            >
+              <span>← All adults</span>
+            </a>
+          )}
+
           <button
             type="button"
-            className={`btn-primary ${evalData.isOnePercent ? '' : 'ngmi-cta'}`}
+            className={`btn-primary ${logoVictory ? '' : 'ngmi-cta'}`}
             id="btn-share-verdict"
             onClick={() => setModal('share')}
           >
@@ -202,6 +298,35 @@ export function App() {
           </button>
         </nav>
       </header>
+
+      {insideMode && (
+        <div
+          className={`inside-mode-bar ${evalData.isOnePercent ? '' : 'evicted'}`}
+          role="status"
+          id="inside-mode-ribbon"
+        >
+          <div className="inside-mode-left">
+            <span className="inside-mode-tag">
+              {evalData.isOnePercent ? 'Inside the 1% View' : 'Below 1% Threshold'}
+            </span>
+            <span>
+              {evalData.isOnePercent
+                ? `Every card below is conditioned on peers inside the Top 1% of ${country.name} — chasing the Top 1% of the 1% (0.01%).`
+                : `Your stats fell below the Top 1% of ${country.name}. Raise your build or return to the general population view.`}
+            </span>
+          </div>
+          <a
+            href="#all"
+            className="inside-mode-exit"
+            onClick={(e) => {
+              e.preventDefault();
+              handleExitInsideMode();
+            }}
+          >
+            ← Back to all adults
+          </a>
+        </div>
+      )}
 
       <main className="layout" id="top">
         <ProfileSidebar
@@ -217,22 +342,32 @@ export function App() {
         <ResultCards
           profile={profile}
           evalData={evalData}
+          insideEval={insideEval}
+          insideMode={insideMode}
           onUpdateProfile={handleUpdate}
           onOpenModal={(kind) => setModal(kind)}
+          onEnterInsideMode={handleEnterInsideMode}
+          onExitInsideMode={handleExitInsideMode}
         />
       </main>
 
       <CountriesSection
         profile={profile}
         currentEval={evalData}
+        currentInsideEval={insideEval}
+        insideMode={insideMode}
         onSelectCountry={handleSelectCountry}
         onApplyMinTop1Income={handleApplyMinTop1Income}
+        onApplyMinTop001Income={handleApplyMinTop001Income}
+        onEnterInsideMode={handleEnterInsideMode}
       />
 
       <Modals
         modal={modal}
         profile={profile}
         evalData={evalData}
+        insideEval={insideEval}
+        insideMode={insideMode}
         onClose={() => setModal(null)}
         onUpdateProfile={handleUpdate}
       />
@@ -241,6 +376,8 @@ export function App() {
         open={modal === 'share'}
         profile={profile}
         evalData={evalData}
+        insideEval={insideEval}
+        insideMode={insideMode}
         onClose={() => setModal(null)}
       />
     </div>

@@ -8,6 +8,7 @@ import {
   formatOneInX,
   formatProbability,
   type FullEvaluation,
+  type InsideOnePercentEvaluation,
   usdMonthlyToDisplayAmount,
   type UserProfile,
   WEIGHT_PRESETS,
@@ -23,6 +24,8 @@ interface ModalsProps {
   modal: GlobalModalKind;
   profile: UserProfile;
   evalData: FullEvaluation;
+  insideEval: InsideOnePercentEvaluation;
+  insideMode: boolean;
   onClose: () => void;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
 }
@@ -81,6 +84,8 @@ export const Modals: React.FC<ModalsProps> = ({
   modal,
   profile,
   evalData,
+  insideEval,
+  insideMode,
   onClose,
   onUpdateProfile,
 }) => {
@@ -98,30 +103,42 @@ export const Modals: React.FC<ModalsProps> = ({
         label: 'Income',
         weight: w[0],
         topPct: evalData.incomeNatTopPct,
+        insideTopPct: (1 - insideEval.incomeNatInsidePct) * 100,
+        rhoC: insideEval.traitCorrsWithComposite[0],
         z: evalData.incomeNatZ,
       },
       {
         label: 'Height',
         weight: w[1],
         topPct: evalData.heightNatTopPct,
+        insideTopPct: (1 - insideEval.heightNatInsidePct) * 100,
+        rhoC: insideEval.traitCorrsWithComposite[1],
         z: evalData.heightNatZ,
       },
       {
         label: 'Physique (BMI)',
         weight: w[2],
         topPct: evalData.physiqueNatTopPct,
+        insideTopPct: (1 - insideEval.physiqueNatInsidePct) * 100,
+        rhoC: insideEval.traitCorrsWithComposite[2],
         z: evalData.physiqueNatZ,
       },
       {
         label: 'Status',
         weight: w[3],
         topPct: (1 - evalData.relationship.percentile) * 100,
+        insideTopPct: (1 - evalData.relationship.percentile) * 100,
+        rhoC: insideEval.traitCorrsWithComposite[3],
         z: evalData.relationship.z,
       },
     ];
 
     return (
-      <ModalFrame title="The 1% Math & Correlations" wide onClose={onClose}>
+      <ModalFrame
+        title={insideMode ? 'Inside the 1% Conditional Math' : 'The 1% Math & Correlations'}
+        wide
+        onClose={onClose}
+      >
         <div className="field-head" style={{ marginBottom: 14 }}>
           <span style={{ fontWeight: 650, fontSize: 15 }}>Composite weighting model</span>
           <div className="switch">
@@ -140,25 +157,48 @@ export const Modals: React.FC<ModalsProps> = ({
           </div>
         </div>
 
-        <div className={`modal-highlight ${evalData.isOnePercent ? '' : 'danger'}`}>
-          <span>
-            {evalData.isOnePercent
-              ? `Top 1% Cleared in ${country.name}`
-              : `Outside Top 1% in ${country.name} (${evalData.sigmaGapToOnePercent.toFixed(2)}σ short)`}
-          </span>
-          <span className="tabular">
-            Correlated: Top {formatCompactPercent(evalData.compositeTopPct)} · Naive:{' '}
-            Top {formatCompactPercent(evalData.naiveCompositeTopPct)}
-          </span>
-        </div>
+        {insideMode ? (
+          <div
+            className={`modal-highlight ${
+              insideEval.isTopOneOfOne ? '' : 'danger'
+            }`}
+          >
+            <span>
+              {!evalData.isOnePercent
+                ? `Outside Top 1% of ${country.name}`
+                : insideEval.isTopOneOfOne
+                ? `Top 1% of the 1% (0.01%) Cleared in ${country.name}`
+                : `Inside the 1%: Top ${formatCompactPercent(
+                    insideEval.compositeInsideTopPct
+                  )} of 1%ers (${insideEval.sigmaGapToTop001.toFixed(2)}σ to 0.01%)`}
+            </span>
+            <span className="tabular">
+              Overall: Top {formatCompactPercent(evalData.compositeTopPct)}
+            </span>
+          </div>
+        ) : (
+          <div className={`modal-highlight ${evalData.isOnePercent ? '' : 'danger'}`}>
+            <span>
+              {evalData.isOnePercent
+                ? `Top 1% Cleared in ${country.name}`
+                : `Outside Top 1% in ${country.name} (${evalData.sigmaGapToOnePercent.toFixed(
+                    2
+                  )}σ short)`}
+            </span>
+            <span className="tabular">
+              Correlated: Top {formatCompactPercent(evalData.compositeTopPct)} · Naive:
+              Top {formatCompactPercent(evalData.naiveCompositeTopPct)}
+            </span>
+          </div>
+        )}
 
         <table className="modal-table">
           <thead>
             <tr>
               <th>Metric</th>
               <th>Weight</th>
-              <th>National Rank</th>
-              <th>Z-Score</th>
+              <th>{insideMode ? 'Rank Inside 1%' : 'National Rank'}</th>
+              <th>{insideMode ? 'Corr w/ 1% (ρ)' : 'Z-Score'}</th>
               <th>Weighted Contribution</th>
             </tr>
           </thead>
@@ -167,10 +207,14 @@ export const Modals: React.FC<ModalsProps> = ({
               <tr key={row.label}>
                 <td>{row.label}</td>
                 <td>{Math.round(row.weight * 100)}%</td>
-                <td>Top {formatCompactPercent(row.topPct)}</td>
                 <td>
-                  {row.z >= 0 ? '+' : ''}
-                  {row.z.toFixed(2)}σ
+                  Top{' '}
+                  {formatCompactPercent(insideMode ? row.insideTopPct : row.topPct)}
+                </td>
+                <td>
+                  {insideMode
+                    ? `${row.rhoC >= 0 ? '+' : ''}${row.rhoC.toFixed(2)}`
+                    : `${row.z >= 0 ? '+' : ''}${row.z.toFixed(2)}σ`}
                 </td>
                 <td>
                   {row.weight * row.z >= 0 ? '+' : ''}
@@ -245,16 +289,29 @@ export const Modals: React.FC<ModalsProps> = ({
         </div>
 
         <p className="modal-note">
-          <strong>Why correlation matters:</strong> Multiplying independent percentiles
-          (e.g., 1% salary × 1% height = 0.01%) ignores that taller adults earn more,
-          and higher earners in wealthy nations are leaner and more likely to be
-          partnered. YNGMI normalizes each marginal to Z ~ N(0,1) and divides the
-          weighted sum by the true correlated standard deviation{' '}
-          <code>σ_corr = √(wᵀRw) = {evalData.sigmaCorrelated.toFixed(3)}</code> (vs{' '}
-          <code>σ_naive = {evalData.sigmaNaive.toFixed(3)}</code>), guaranteeing that{' '}
-          <strong>exactly 1.0% of adults in {country.name}</strong> clear the Top 1%
-          verdict. Joint tail rarity is integrated via Genz’s (1992) Cholesky QMC
-          copula algorithm.
+          {insideMode ? (
+            <>
+              <strong>How Inside-1% rankings are calculated:</strong> Conditioned on
+              being in the country’s Top 1% composite (<code>Z_c ≥ 2.326</code>), each
+              trait shifts upward proportionally to its correlation with the composite{' '}
+              <code>ρ(Z_i, Z_c) = (Rw)_i / σ_corr</code> and the Inverse Mills Ratio{' '}
+              <code>λ(2.326) = 2.665</code>. Exact conditional ranks are integrated via{' '}
+              <code>P(Z_i ≥ z_i | Z_c ≥ 2.326) = 100 · P(Z_i ≥ z_i, Z_c ≥ 2.326)</code>.
+            </>
+          ) : (
+            <>
+              <strong>Why correlation matters:</strong> Multiplying independent
+              percentiles (e.g., 1% salary × 1% height = 0.01%) ignores that taller
+              adults earn more, and higher earners in wealthy nations are leaner and
+              more likely to be partnered. YNGMI normalizes each marginal to Z ~ N(0,1)
+              and divides the weighted sum by the true correlated standard deviation{' '}
+              <code>σ_corr = √(wᵀRw) = {evalData.sigmaCorrelated.toFixed(3)}</code> (vs{' '}
+              <code>σ_naive = {evalData.sigmaNaive.toFixed(3)}</code>), guaranteeing
+              that <strong>exactly 1.0% of adults in {country.name}</strong> clear the
+              Top 1% verdict. Joint tail rarity is integrated via Genz’s (1992) Cholesky
+              QMC copula algorithm.
+            </>
+          )}
         </p>
         <p className="modal-note">{correlations.regimeNote}</p>
       </ModalFrame>
@@ -268,27 +325,26 @@ export const Modals: React.FC<ModalsProps> = ({
         : WORLD_BENCHMARK.incomeNominalUsdMo;
 
     const tiers = [
-      { label: 'Median', idx: 2 },
-      { label: 'Top 25%', idx: 3 },
-      { label: 'Top 10%', idx: 4 },
-      { label: 'Top 5%', idx: 5 },
-      { label: 'Top 1%', idx: 6 },
+      { label: insideMode ? 'Median of 1%' : 'Median', idx: 2, insideIdx: 0 },
+      { label: insideMode ? 'Top 25% of 1%' : 'Top 25%', idx: 3, insideIdx: 1 },
+      { label: insideMode ? 'Top 10% of 1%' : 'Top 10%', idx: 4, insideIdx: 2 },
+      { label: insideMode ? 'Top 5% of 1%' : 'Top 5%', idx: 5, insideIdx: 3 },
+      { label: insideMode ? 'Top 1% of 1% (0.01%)' : 'Top 1%', idx: 6, insideIdx: 4 },
     ];
 
-    const top1Display = usdMonthlyToDisplayAmount(
-      country.incomeUsdMo[6],
-      profile,
-      country
-    );
-    const gapDisplay = usdMonthlyToDisplayAmount(
-      evalData.incomeGapToTop1UsdMo,
-      profile,
-      country
-    );
+    const targetUsdMo = insideMode
+      ? insideEval.incomeTop001UsdMo
+      : country.incomeUsdMo[6];
+    const targetGapUsdMo = Math.max(0, targetUsdMo - evalData.incomeUsdMonthly);
+    const targetDisplay = usdMonthlyToDisplayAmount(targetUsdMo, profile, country);
+    const gapDisplay = usdMonthlyToDisplayAmount(targetGapUsdMo, profile, country);
     const maxBandUsd = Math.max(...evalData.incomeAgeBands.map((b) => b.usdMo));
 
     return (
-      <ModalFrame title="Income details" onClose={onClose}>
+      <ModalFrame
+        title={insideMode ? 'Income details · Inside the 1%' : 'Income details'}
+        onClose={onClose}
+      >
         <div className="field-head" style={{ marginBottom: 14 }}>
           <span style={{ fontWeight: 650, fontSize: 15 }}>World comparison</span>
           <div className="switch">
@@ -311,17 +367,15 @@ export const Modals: React.FC<ModalsProps> = ({
           </div>
         </div>
 
-        <div
-          className={`modal-highlight ${
-            evalData.incomeNatTopPct <= 1 ? '' : 'danger'
-          }`}
-        >
-          <span>Top 1% income in {country.name}</span>
+        <div className={`modal-highlight ${targetGapUsdMo <= 0 ? '' : 'danger'}`}>
+          <span>
+            {insideMode
+              ? `Top 1% of 1% (0.01%) income in ${country.name}`
+              : `Top 1% income in ${country.name}`}
+          </span>
           <span className="tabular">
-            {formatMoney(top1Display, currSym, profile.incomePeriod)}{' '}
-            {evalData.incomeGapToTop1UsdMo > 0
-              ? `(+${formatMoney(gapDisplay, currSym)})`
-              : '(Cleared)'}
+            {formatMoney(targetDisplay, currSym, profile.incomePeriod)}{' '}
+            {targetGapUsdMo > 0 ? `(+${formatMoney(gapDisplay, currSym)})` : '(Cleared)'}
           </span>
         </div>
 
@@ -331,22 +385,27 @@ export const Modals: React.FC<ModalsProps> = ({
               <th>
                 {profile.incomeCurrency}/{profile.incomePeriod === 'yearly' ? 'yr' : 'mo'}
               </th>
-              <th>{country.name}</th>
-              <th>World ({profile.worldMode === 'ppp' ? 'PPP' : 'Nominal'})</th>
+              <th>{insideMode ? `${country.name} (1%)` : country.name}</th>
+              <th>
+                {insideMode ? 'World 1%' : 'World'} (
+                {profile.worldMode === 'ppp' ? 'PPP' : 'Nominal'})
+              </th>
             </tr>
           </thead>
           <tbody>
             {tiers.map((t) => {
-              const cVal = usdMonthlyToDisplayAmount(
-                country.incomeUsdMo[t.idx],
-                profile,
-                country
-              );
-              const wValUsd =
+              const cUsd = insideMode
+                ? insideEval.incomeNatInsideKnotsUsdMo[t.insideIdx]
+                : country.incomeUsdMo[t.idx];
+              const wRaw = insideMode
+                ? insideEval.incomeWorldInsideKnotsUsdMo[t.insideIdx]
+                : worldKnots[t.idx];
+              const wUsd =
                 profile.worldMode === 'ppp'
-                  ? worldKnots[t.idx] * country.currency.priceLevel
-                  : worldKnots[t.idx];
-              const wVal = usdMonthlyToDisplayAmount(wValUsd, profile, country);
+                  ? wRaw * country.currency.priceLevel
+                  : wRaw;
+              const cVal = usdMonthlyToDisplayAmount(cUsd, profile, country);
+              const wVal = usdMonthlyToDisplayAmount(wUsd, profile, country);
               return (
                 <tr key={t.label}>
                   <td>{t.label}</td>
@@ -369,47 +428,66 @@ export const Modals: React.FC<ModalsProps> = ({
               profile.incomePeriod
             )}
           </strong>
-          . WID counts all pre-tax adult income (including employer pension
-          contributions and capital income split between partners), with a Pareto
-          upper tail above P99.
+          .{' '}
+          {insideMode
+            ? `Thresholds above are conditioned on peers in the country’s Top 1% composite (ρ = +${insideEval.traitCorrsWithComposite[0].toFixed(
+                2
+              )}) with a Pareto Type-I upper tail.`
+            : 'WID counts all pre-tax adult income (including employer pension contributions and capital income split between partners), with a Pareto upper tail above P99.'}
         </p>
 
-        <details style={{ marginTop: 14 }}>
-          <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 15 }}>
-            Median {profile.incomePeriod} pay by age ({sexWord})
-          </summary>
-          <div className="age-bars">
-            {evalData.incomeAgeBands.map((band) => {
-              const val = usdMonthlyToDisplayAmount(band.usdMo, profile, country);
-              return (
-                <div
-                  key={band.label}
-                  className={`age-bar-row ${band.isUser ? 'user green' : ''}`}
-                >
-                  <span>{band.label}</span>
-                  <div className="age-bar-track">
-                    <div
-                      className="age-bar-fill"
-                      style={{ width: `${(band.usdMo / maxBandUsd) * 100}%` }}
-                    />
+        {!insideMode && (
+          <details style={{ marginTop: 14 }}>
+            <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 15 }}>
+              Median {profile.incomePeriod} pay by age ({sexWord})
+            </summary>
+            <div className="age-bars">
+              {evalData.incomeAgeBands.map((band) => {
+                const val = usdMonthlyToDisplayAmount(band.usdMo, profile, country);
+                return (
+                  <div
+                    key={band.label}
+                    className={`age-bar-row ${band.isUser ? 'user green' : ''}`}
+                  >
+                    <span>{band.label}</span>
+                    <div className="age-bar-track">
+                      <div
+                        className="age-bar-fill"
+                        style={{ width: `${(band.usdMo / maxBandUsd) * 100}%` }}
+                      />
+                    </div>
+                    <span style={{ textAlign: 'right' }}>
+                      {formatMoney(val, currSym)}
+                    </span>
                   </div>
-                  <span style={{ textAlign: 'right' }}>
-                    {formatMoney(val, currSym)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </details>
+                );
+              })}
+            </div>
+          </details>
+        )}
       </ModalFrame>
     );
   }
 
   if (modal === 'height') {
     const birthYear = Math.max(1945, Math.min(2008, 2026 - profile.age));
-    const worldMean =
-      profile.sex === 'm' ? WORLD_BENCHMARK.heightCm.m : WORLD_BENCHMARK.heightCm.f;
-    const natDiff = profile.heightCm - evalData.heightCohortMeanCm;
+    const natMean = insideMode
+      ? insideEval.heightInsideMeanCm
+      : evalData.heightCohortMeanCm;
+    const worldMean = insideMode
+      ? insideEval.heightWorldInsideMeanCm
+      : profile.sex === 'm'
+      ? WORLD_BENCHMARK.heightCm.m
+      : WORLD_BENCHMARK.heightCm.f;
+    const topTargetCm = insideMode ? insideEval.heightTop001Cm : evalData.heightTop1Cm;
+    const natTopPct = insideMode
+      ? (1 - insideEval.heightNatInsidePct) * 100
+      : evalData.heightNatTopPct;
+    const worldTopPct = insideMode
+      ? (1 - insideEval.heightWorldInsidePct) * 100
+      : evalData.heightWorldTopPct;
+
+    const natDiff = profile.heightCm - natMean;
     const worldDiff = profile.heightCm - worldMean;
     const fmtDiff = (cm: number) =>
       profile.heightUnit === 'ft'
@@ -417,20 +495,25 @@ export const Modals: React.FC<ModalsProps> = ({
         : `${cm >= 0 ? '+' : '−'}${Math.abs(cm).toFixed(1)} cm`;
 
     return (
-      <ModalFrame title="Height details" onClose={onClose}>
-        <div
-          className={`modal-highlight ${
-            evalData.heightNatTopPct <= 1 ? '' : 'danger'
-          }`}
-        >
-          <span>Top 1% height for {sexWord} in {country.name}</span>
+      <ModalFrame
+        title={insideMode ? 'Height details · Inside the 1%' : 'Height details'}
+        onClose={onClose}
+      >
+        <div className={`modal-highlight ${natTopPct <= 1 ? '' : 'danger'}`}>
+          <span>
+            {insideMode
+              ? `Top 1% of 1% height for ${sexWord} in ${country.name}`
+              : `Top 1% height for ${sexWord} in ${country.name}`}
+          </span>
           <span className="tabular">
-            {formatHeight(evalData.heightTop1Cm, profile.heightUnit)}
+            {formatHeight(topTargetCm, profile.heightUnit)}
           </span>
         </div>
 
         <p style={{ margin: '0 0 12px', fontWeight: 680 }}>
-          Average height for {sexWord} born around {birthYear}
+          {insideMode
+            ? `Estimated average height among Top 1% ${sexWord} (born ~${birthYear})`
+            : `Average height for ${sexWord} born around ${birthYear}`}
         </p>
 
         <table className="modal-table">
@@ -444,26 +527,30 @@ export const Modals: React.FC<ModalsProps> = ({
           </thead>
           <tbody>
             <tr>
-              <td>{country.name}</td>
-              <td>{formatHeight(evalData.heightCohortMeanCm, profile.heightUnit)}</td>
+              <td>{insideMode ? `${country.name} Top 1%` : country.name}</td>
+              <td>{formatHeight(natMean, profile.heightUnit)}</td>
               <td>{fmtDiff(natDiff)}</td>
-              <td>Top {formatCompactPercent(evalData.heightNatTopPct)}</td>
+              <td>Top {formatCompactPercent(natTopPct)}</td>
             </tr>
             <tr>
-              <td>World</td>
+              <td>{insideMode ? 'World Top 1%' : 'World'}</td>
               <td>{formatHeight(worldMean, profile.heightUnit)}</td>
               <td>{fmtDiff(worldDiff)}</td>
-              <td>Top {formatCompactPercent(evalData.heightWorldTopPct)}</td>
+              <td>Top {formatCompactPercent(worldTopPct)}</td>
             </tr>
           </tbody>
         </table>
 
         <p className="modal-note">
           Based on NCD-RisC adult cohort height averages with a pooled normal spread
-          (σ = {profile.sex === 'm' ? '7.0 cm' : '6.4 cm'}). In the 1% composite,
-          height is correlated with income at{' '}
-          <strong>r = +{evalData.correlations.rIncHt.toFixed(2)}</strong> for{' '}
-          {country.name}.
+          (σ = {profile.sex === 'm' ? '7.0 cm' : '6.4 cm'}).{' '}
+          {insideMode
+            ? `Because height correlates with the composite 1% index (ρ = +${insideEval.traitCorrsWithComposite[1].toFixed(
+                2
+              )}), the average Top 1%er in ${country.name} is noticeably taller than the general population.`
+            : `In the 1% composite, height is correlated with income at r = +${evalData.correlations.rIncHt.toFixed(
+                2
+              )} for ${country.name}.`}
         </p>
       </ModalFrame>
     );
@@ -473,15 +560,26 @@ export const Modals: React.FC<ModalsProps> = ({
     const userBandIdx = BMI_BANDS.findIndex(
       (b) => evalData.bmi >= b.min && evalData.bmi < b.max
     );
+    const activePhysTopPct = insideMode
+      ? (1 - insideEval.physiqueNatInsidePct) * 100
+      : evalData.physiqueNatTopPct;
 
     return (
-      <ModalFrame title="Weight & physique details" onClose={onClose}>
+      <ModalFrame
+        title={
+          insideMode
+            ? 'Weight & physique · Inside the 1%'
+            : 'Weight & physique details'
+        }
+        onClose={onClose}
+      >
         <div className="modal-highlight">
           <span>
             BMI {evalData.bmi.toFixed(1)} · {evalData.bmiCategory}
           </span>
           <span className="tabular">
-            Physique rank: Top {formatCompactPercent(evalData.physiqueNatTopPct)}
+            {insideMode ? 'Physique inside 1%: ' : 'Physique rank: '}Top{' '}
+            {formatCompactPercent(activePhysTopPct)}
           </span>
         </div>
 
@@ -489,7 +587,7 @@ export const Modals: React.FC<ModalsProps> = ({
           <thead>
             <tr>
               <th>BMI range</th>
-              <th>{country.name}</th>
+              <th>{country.name} (All adults)</th>
               <th>World</th>
             </tr>
           </thead>
@@ -512,17 +610,19 @@ export const Modals: React.FC<ModalsProps> = ({
         </table>
 
         <p className="modal-note">
-          While raw BMI rank shows where you sit from lowest to highest BMI, the{' '}
-          <strong>1% Physique Score</strong> ranks how close your BMI is to the
-          healthy athletic optimum (~{profile.sex === 'm' ? '22.4' : '21.0'}) relative
-          to your country’s empirical BMI distribution — so being severely underweight
-          doesn’t game the 1% score. In {country.name}, the income-physique
-          correlation is{' '}
-          <strong>
-            r = {evalData.correlations.rIncBmi >= 0 ? '+' : ''}
-            {evalData.correlations.rIncBmi.toFixed(2)}
-          </strong>
-          .
+          {insideMode
+            ? `Inside the ${country.name} Top 1%, the estimated median BMI tightens from ${evalData.bmiNatMedian.toFixed(
+                1
+              )} down to ${insideEval.bmiInsideMedian.toFixed(
+                1
+              )} due to the physique weight and income-BMI correlation.`
+            : `While raw BMI rank shows where you sit from lowest to highest BMI, the 1% Physique Score ranks how close your BMI is to the healthy athletic optimum (~${
+                profile.sex === 'm' ? '22.4' : '21.0'
+              }) relative to your country’s empirical BMI distribution. In ${
+                country.name
+              }, the income-physique correlation is r = ${
+                evalData.correlations.rIncBmi >= 0 ? '+' : ''
+              }${evalData.correlations.rIncBmi.toFixed(2)}.`}
         </p>
       </ModalFrame>
     );
@@ -537,10 +637,23 @@ export const Modals: React.FC<ModalsProps> = ({
         : 'Never married by age';
 
     return (
-      <ModalFrame title="Relationships details" onClose={onClose}>
+      <ModalFrame
+        title={
+          insideMode ? 'Relationships · Inside the 1%' : 'Relationships details'
+        }
+        onClose={onClose}
+      >
         <p style={{ margin: '0 0 4px', fontWeight: 720, fontSize: 16 }}>{modeTitle}</p>
         <p className="modal-note" style={{ marginTop: 0 }}>
-          Demographic cohort distribution for {sexWord} in {country.name}.
+          {insideMode
+            ? `Among Top 1% ${sexWord} aged ${evalData.relationship.bracket.label} in ${country.name}: ${(
+                insideEval.relInsideMarried * 100
+              ).toFixed(1)}% married · ${(insideEval.relInsideNever * 100).toFixed(
+                1
+              )}% never married · ${(insideEval.relInsidePreviously * 100).toFixed(
+                1
+              )}% previously married.`
+            : `Demographic cohort distribution for ${sexWord} in ${country.name}.`}
         </p>
 
         <div className="age-bars">
@@ -598,10 +711,10 @@ export const Modals: React.FC<ModalsProps> = ({
           <div>
             <strong>3. Zero tracking, strict browser isolation</strong>
             <p className="modal-note" style={{ marginTop: 4 }}>
-              No accounts, no cookies, no analytics, and a strict Content-Security-Policy
-              that blocks outbound data connections (<code>connect-src &apos;none&apos;</code>).
-              Only static web fonts and flag icons are loaded with{' '}
-              <code>no-referrer</code>.
+              No accounts, no cookies, no analytics, and a strict
+              Content-Security-Policy that blocks outbound data connections (
+              <code>connect-src &apos;none&apos;</code>). Only static web fonts and
+              flag icons are loaded with <code>no-referrer</code>.
             </p>
           </div>
         </div>
@@ -635,13 +748,14 @@ export const Modals: React.FC<ModalsProps> = ({
           India NFHS-5, and UN DESA World Marriage Data across 5-year age cohorts.
         </p>
         <p className="modal-note" style={{ marginTop: 0 }}>
-          <strong>Correlation-Adjusted 1% Copula Model:</strong> Corrects naive
-          percentile multiplication using empirical cross-trait correlations from labor
-          and health economics: height-earnings premium (Persico et al. 2004; Case
-          &amp; Paxson 2008), development-dependent income-BMI gradient reversal
-          (McLaren 2007), and marriage-earnings selection (OECD / Pew). Composite
-          variance is adjusted via <code>σ = √(wᵀRw)</code>, and joint tail survival
-          probabilities are integrated via Genz’s (1992) Cholesky QMC algorithm.
+          <strong>Correlation-Adjusted 1% &amp; Inside-1% Copula Model:</strong>{' '}
+          Corrects naive percentile multiplication using empirical cross-trait
+          correlations from labor and health economics: height-earnings premium
+          (Persico et al. 2004; Case &amp; Paxson 2008), development-dependent
+          income-BMI gradient reversal (McLaren 2007), and marriage-earnings selection
+          (OECD / Pew). Composite variance is adjusted via <code>σ = √(wᵀRw)</code>,
+          joint tail probabilities use Genz’s (1992) Cholesky QMC algorithm, and
+          Inside-1% rankings condition directly on <code>Z_composite ≥ 2.326</code>.
         </p>
       </div>
     </ModalFrame>

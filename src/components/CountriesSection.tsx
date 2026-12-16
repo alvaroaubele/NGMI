@@ -1,19 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import { COUNTRIES, type Region } from '../data/countries';
 import {
+  evaluateInsideOnePercent,
   evaluateProfileForCountry,
   formatCompactPercent,
   formatTopOrBottom,
   type FullEvaluation,
+  type InsideOnePercentEvaluation,
   type UserProfile,
 } from '../math/statistics';
-import { FlagIcon, GlobeIcon, SearchIcon, SparkIcon } from './Icons';
+import { ChevronRightIcon, FlagIcon, GlobeIcon, SearchIcon, SparkIcon } from './Icons';
 
 interface CountriesSectionProps {
   profile: UserProfile;
   currentEval: FullEvaluation;
+  currentInsideEval: InsideOnePercentEvaluation;
+  insideMode: boolean;
   onSelectCountry: (code: string) => void;
   onApplyMinTop1Income: () => void;
+  onApplyMinTop001Income: () => void;
+  onEnterInsideMode: () => void;
 }
 
 type SortKey = 'featured' | 'name' | 'composite' | 'income' | 'height' | 'bmi' | 'status';
@@ -31,11 +37,15 @@ const REGIONS: ('All' | Region)[] = [
 export const CountriesSection: React.FC<CountriesSectionProps> = ({
   profile,
   currentEval,
+  currentInsideEval,
+  insideMode,
   onSelectCountry,
   onApplyMinTop1Income,
+  onApplyMinTop001Income,
+  onEnterInsideMode,
 }) => {
   const [region, setRegion] = useState<'All' | Region>('All');
-  const [onlyTop1, setOnlyTop1] = useState(false);
+  const [onlyTopTier, setOnlyTopTier] = useState(false);
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('featured');
@@ -55,6 +65,14 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
     [allRows]
   );
 
+  const top001Countries = useMemo(
+    () =>
+      allRows
+        .filter((r) => r.compositeTopPct <= 0.01)
+        .sort((a, b) => a.compositeTopPct - b.compositeTopPct),
+    [allRows]
+  );
+
   const bestCountryRow = useMemo(
     () => [...allRows].sort((a, b) => a.compositeTopPct - b.compositeTopPct)[0],
     [allRows]
@@ -64,7 +82,10 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
     const q = search.trim().toLowerCase();
     const list = allRows.filter((row) => {
       if (row.country.code === currentEval.country.code) return false;
-      if (onlyTop1 && !row.isOnePercent) return false;
+      if (onlyTopTier) {
+        if (insideMode && row.compositeTopPct > 0.01) return false;
+        if (!insideMode && !row.isOnePercent) return false;
+      }
       if (region !== 'All' && row.country.region !== region) return false;
       if (q && !row.country.name.toLowerCase().includes(q)) return false;
       return true;
@@ -102,13 +123,33 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
     });
 
     return list;
-  }, [allRows, currentEval.country.code, onlyTop1, region, search, sortKey, sortAsc]);
+  }, [
+    allRows,
+    currentEval.country.code,
+    onlyTopTier,
+    insideMode,
+    region,
+    search,
+    sortKey,
+    sortAsc,
+  ]);
 
   const visibleRows =
-    expanded || search.trim().length > 0 || onlyTop1
+    expanded || search.trim().length > 0 || onlyTopTier
       ? filteredRows
       : filteredRows.slice(0, 7);
   const remainingCount = Math.max(0, filteredRows.length - visibleRows.length);
+
+  // Compute conditional Inside-1% details lazily for visible rows only when insideMode is active
+  const visibleInsideMap = useMemo(() => {
+    if (!insideMode) return null;
+    const map = new Map<string, InsideOnePercentEvaluation>();
+    map.set(currentEval.country.code, currentInsideEval);
+    for (const row of visibleRows) {
+      map.set(row.country.code, evaluateInsideOnePercent(profile, row));
+    }
+    return map;
+  }, [insideMode, currentEval.country.code, currentInsideEval, visibleRows, profile]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -120,13 +161,26 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
   };
 
   const renderRow = (row: FullEvaluation, isCurrent: boolean) => {
-    const inc = formatTopOrBottom(row.incomeNatPct);
-    const ht = formatTopOrBottom(row.heightNatPct);
-    const bmiLower = row.bmiNatCdf <= 0.5;
+    const inside = visibleInsideMap?.get(row.country.code);
+
+    const inc = formatTopOrBottom(
+      insideMode && inside ? inside.incomeNatInsidePct : row.incomeNatPct
+    );
+    const ht = formatTopOrBottom(
+      insideMode && inside ? inside.heightNatInsidePct : row.heightNatPct
+    );
+    const bmiCdfVal = insideMode && inside ? inside.bmiNatInsideCdf : row.bmiNatCdf;
+    const bmiLower = bmiCdfVal <= 0.5;
     const bmiLabel = bmiLower
-      ? `Lowest ${formatCompactPercent(row.bmiNatCdf * 100)}`
-      : `Highest ${formatCompactPercent((1 - row.bmiNatCdf) * 100)}`;
-    const statusPct = Math.round(row.relationship.sameStatusShare * 100);
+      ? `Lowest ${formatCompactPercent(bmiCdfVal * 100)}`
+      : `Highest ${formatCompactPercent((1 - bmiCdfVal) * 100)}`;
+    const physPct =
+      insideMode && inside ? inside.physiqueNatInsidePct : row.physiqueNatPct;
+    const statusPct = Math.round(
+      (insideMode && inside
+        ? inside.relInsideSameStatusShare
+        : row.relationship.sameStatusShare) * 100
+    );
     const statusGood = statusPct >= 40;
 
     return (
@@ -144,7 +198,23 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
           </div>
         </td>
         <td>
-          {row.isOnePercent ? (
+          {insideMode ? (
+            !row.isOnePercent ? (
+              <span className="stat-pill neg">Outside 1%</span>
+            ) : row.compositeTopPct <= 0.01 ? (
+              <span className="stat-pill top001">
+                Top {formatCompactPercent(row.compositeTopPct * 100)} · 0.01%
+              </span>
+            ) : (
+              <span
+                className={`stat-pill ${row.compositeTopPct * 100 <= 25 ? 'pos' : 'warn'}`}
+              >
+                {row.compositeTopPct * 100 <= 50
+                  ? `Top ${formatCompactPercent(row.compositeTopPct * 100)} of 1%`
+                  : `Bottom ${formatCompactPercent(100 - row.compositeTopPct * 100)} of 1%`}
+              </span>
+            )
+          ) : row.isOnePercent ? (
             <span className="stat-pill onepct">
               Top {formatCompactPercent(row.compositeTopPct)} · 1%
             </span>
@@ -165,7 +235,7 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
           <span className={`stat-pill ${ht.isTop ? 'pos' : 'neg'}`}>{ht.full}</span>
         </td>
         <td>
-          <span className={`stat-pill ${row.physiqueNatPct >= 0.5 ? 'pos' : 'neg'}`}>
+          <span className={`stat-pill ${physPct >= 0.5 ? 'pos' : 'neg'}`}>
             {bmiLabel}
           </span>
         </td>
@@ -189,14 +259,15 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
     );
   };
 
-  // Ring progress for number of countries where user is Top 1%
   const top1Count = top1Countries.length;
-  const ringFrac = Math.min(1, top1Count / COUNTRIES.length);
+  const top001Count = top001Countries.length;
+  const ringCount = insideMode ? top001Count : top1Count;
+  const ringFrac = Math.min(1, ringCount / COUNTRIES.length);
   const ringCircumference = 2 * Math.PI * 22;
 
   return (
     <>
-      {/* Escape Plan / Geo-Arbitrage Banner (mirrors promo card geometry) */}
+      {/* Escape Plan / Geo-Arbitrage Banner */}
       <aside className="panel escape-banner" aria-label="1% Escape Plan">
         <div className="escape-left">
           <div className="escape-ring" aria-hidden="true">
@@ -214,7 +285,15 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
                 cy="28"
                 r="22"
                 fill="none"
-                stroke={top1Count > 0 ? '#d4fb8c' : '#ff8e72'}
+                stroke={
+                  insideMode
+                    ? ringCount > 0
+                      ? '#f5d37a'
+                      : '#ff8e72'
+                    : ringCount > 0
+                    ? '#d4fb8c'
+                    : '#ff8e72'
+                }
                 strokeWidth="4.5"
                 strokeLinecap="round"
                 strokeDasharray={ringCircumference}
@@ -230,14 +309,24 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
                 fontWeight="760"
                 fontFamily="DM Sans, sans-serif"
               >
-                {top1Count}
+                {ringCount}
               </text>
             </svg>
           </div>
 
           <div className="escape-copy">
             <h3>
-              {currentEval.isOnePercent ? (
+              {insideMode ? (
+                currentInsideEval.isTopOneOfOne ? (
+                  <>
+                    You cleared the <em>0.01%</em> here.
+                  </>
+                ) : (
+                  <>
+                    Inside the 1%? Now chase the <em>0.01%.</em>
+                  </>
+                )
+              ) : currentEval.isOnePercent ? (
                 <>
                   You cleared the <em>1%</em> here.
                 </>
@@ -252,25 +341,63 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
               )}
             </h3>
             <p>
-              {top1Count > 0
-                ? `Your current build already hits the correlated Top 1% in ${top1Count} of ${COUNTRIES.length} countries (best: ${bestCountryRow.country.name}, Top ${formatCompactPercent(bestCountryRow.compositeTopPct)}).`
-                : `You are currently Top 1% in 0 of ${COUNTRIES.length} countries (closest: ${bestCountryRow.country.name} at Top ${formatCompactPercent(bestCountryRow.compositeTopPct)}).`}
+              {insideMode
+                ? top001Count > 0
+                  ? `You hit the Top 1% of the 1% (0.01%) in ${top001Count} of ${COUNTRIES.length} countries (and Top 1% in ${top1Count}).`
+                  : `You are Top 0.01% in 0 of ${COUNTRIES.length} countries (closest: ${bestCountryRow.country.name}, Top ${formatCompactPercent(
+                      Math.min(100, bestCountryRow.compositeTopPct * 100)
+                    )} of 1%ers).`
+                : top1Count > 0
+                ? `Your current build already hits the correlated Top 1% in ${top1Count} of ${COUNTRIES.length} countries (best: ${bestCountryRow.country.name}, Top ${formatCompactPercent(
+                    bestCountryRow.compositeTopPct
+                  )}).`
+                : `You are currently Top 1% in 0 of ${COUNTRIES.length} countries (closest: ${bestCountryRow.country.name} at Top ${formatCompactPercent(
+                    bestCountryRow.compositeTopPct
+                  )}).`}
             </p>
           </div>
         </div>
 
         <div className="escape-actions">
-          {!currentEval.isOnePercent && currentEval.requiredIncomeForTop1UsdMo !== null && (
-            <button
-              type="button"
+          {!insideMode && currentEval.isOnePercent && (
+            <a
+              href="#inside-1pct"
               className="btn-dark-rect"
-              id="btn-snap-top1"
-              onClick={onApplyMinTop1Income}
+              style={{ textDecoration: 'none', background: '#171411', color: '#f5d37a' }}
+              onClick={(e) => {
+                e.preventDefault();
+                onEnterInsideMode();
+              }}
             >
-              <SparkIcon />
-              Set income to Top 1%
-            </button>
+              Inside the 1% <ChevronRightIcon size={14} />
+            </a>
           )}
+          {!insideMode &&
+            !currentEval.isOnePercent &&
+            currentEval.requiredIncomeForTop1UsdMo !== null && (
+              <button
+                type="button"
+                className="btn-dark-rect"
+                id="btn-snap-top1"
+                onClick={onApplyMinTop1Income}
+              >
+                <SparkIcon />
+                Set income to Top 1%
+              </button>
+            )}
+          {insideMode &&
+            !currentInsideEval.isTopOneOfOne &&
+            currentInsideEval.requiredIncomeForTop001UsdMo !== null && (
+              <button
+                type="button"
+                className="btn-dark-rect"
+                id="btn-snap-top001"
+                onClick={onApplyMinTop001Income}
+              >
+                <SparkIcon />
+                Set income to Top 0.01%
+              </button>
+            )}
           <button
             type="button"
             className="btn-outline-pill"
@@ -287,7 +414,11 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
       <section className="panel countries-panel" aria-label="Compare other countries">
         <div className="countries-head">
           <GlobeIcon size={24} />
-          <h2>Where would you actually make it?</h2>
+          <h2>
+            {insideMode
+              ? 'Where do you rank inside each country’s 1%?'
+              : 'Where would you actually make it?'}
+          </h2>
         </div>
 
         <div className="countries-controls">
@@ -297,23 +428,32 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
                 key={r}
                 type="button"
                 role="tab"
-                aria-selected={region === r && !onlyTop1}
-                className={`region-pill ${region === r && !onlyTop1 ? 'active' : ''}`}
+                aria-selected={region === r && !onlyTopTier}
+                className={`region-pill ${region === r && !onlyTopTier ? 'active' : ''}`}
                 onClick={() => {
                   setRegion(r);
-                  setOnlyTop1(false);
+                  setOnlyTopTier(false);
                 }}
               >
                 {r}
               </button>
             ))}
-            {top1Count > 0 && (
+            {!insideMode && top1Count > 0 && (
               <button
                 type="button"
-                className={`region-pill only1-pill ${onlyTop1 ? 'active' : ''}`}
-                onClick={() => setOnlyTop1((v) => !v)}
+                className={`region-pill only1-pill ${onlyTopTier ? 'active' : ''}`}
+                onClick={() => setOnlyTopTier((v) => !v)}
               >
                 Top 1% only ({top1Count})
+              </button>
+            )}
+            {insideMode && top001Count > 0 && (
+              <button
+                type="button"
+                className={`region-pill only1-pill ${onlyTopTier ? 'active' : ''}`}
+                onClick={() => setOnlyTopTier((v) => !v)}
+              >
+                Top 0.01% only ({top001Count})
               </button>
             )}
           </div>
@@ -339,16 +479,20 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
                   Country {sortKey === 'name' ? (sortAsc ? '↑' : '↓') : ''}
                 </th>
                 <th onClick={() => handleSort('composite')}>
-                  1% Verdict {sortKey === 'composite' ? (sortAsc ? '↑' : '↓') : ''}
+                  {insideMode ? 'Inside 1% Rank' : '1% Verdict'}{' '}
+                  {sortKey === 'composite' ? (sortAsc ? '↑' : '↓') : ''}
                 </th>
                 <th onClick={() => handleSort('income')}>
-                  Income {sortKey === 'income' ? (sortAsc ? '↑' : '↓') : ''}
+                  {insideMode ? 'Income (1%)' : 'Income'}{' '}
+                  {sortKey === 'income' ? (sortAsc ? '↑' : '↓') : ''}
                 </th>
                 <th onClick={() => handleSort('height')}>
-                  Height {sortKey === 'height' ? (sortAsc ? '↑' : '↓') : ''}
+                  {insideMode ? 'Height (1%)' : 'Height'}{' '}
+                  {sortKey === 'height' ? (sortAsc ? '↑' : '↓') : ''}
                 </th>
                 <th onClick={() => handleSort('bmi')}>
-                  BMI {sortKey === 'bmi' ? (sortAsc ? '↑' : '↓') : ''}
+                  {insideMode ? 'BMI (1%)' : 'BMI'}{' '}
+                  {sortKey === 'bmi' ? (sortAsc ? '↑' : '↓') : ''}
                 </th>
                 <th onClick={() => handleSort('status')}>
                   Same status {sortKey === 'status' ? (sortAsc ? '↑' : '↓') : ''}
@@ -360,7 +504,10 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
               {visibleRows.map((row) => renderRow(row, false))}
               {visibleRows.length === 0 && (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)', padding: '24px' }}>
+                  <td
+                    colSpan={6}
+                    style={{ textAlign: 'center', color: 'var(--muted)', padding: '24px' }}
+                  >
                     No other countries match your filter.
                   </td>
                 </tr>

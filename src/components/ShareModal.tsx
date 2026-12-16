@@ -5,6 +5,7 @@ import {
   formatMoney,
   formatTopOrBottom,
   type FullEvaluation,
+  type InsideOnePercentEvaluation,
   type UserProfile,
 } from '../math/statistics';
 import { CloseIcon, DownloadIcon } from './Icons';
@@ -13,6 +14,8 @@ interface ShareModalProps {
   open: boolean;
   profile: UserProfile;
   evalData: FullEvaluation;
+  insideEval: InsideOnePercentEvaluation;
+  insideMode: boolean;
   onClose: () => void;
 }
 
@@ -37,6 +40,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   open,
   profile,
   evalData,
+  insideEval,
+  insideMode,
   onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -90,7 +95,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     canvas.width = W;
     canvas.height = H;
 
-    // Warm cream background matching youaredoingokay.com
     ctx.fillStyle = '#f6f5ec';
     ctx.fillRect(0, 0, W, H);
 
@@ -98,10 +102,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     const sexWord = profile.sex === 'm' ? 'Men' : 'Women';
     const currSym = profile.incomeCurrency === 'USD' ? '$' : country.currency.symbol;
 
-    // Top country header
     ctx.fillStyle = '#172c23';
     ctx.font = '700 28px "DM Sans", system-ui, sans-serif';
-    ctx.fillText(`${country.name}`, pad, pad + 34);
+    ctx.fillText(
+      insideMode ? `${country.name} · Inside the 1%` : `${country.name}`,
+      pad,
+      pad + 34
+    );
 
     if (showAnswers) {
       ctx.fillStyle = '#545e55';
@@ -119,50 +126,101 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     blocks.forEach((b) => {
       const h = blockH[b];
       if (b === 'verdict') {
-        const bg = evalData.isOnePercent ? '#153d30' : '#211215';
-        const acc = evalData.isOnePercent ? '#d4fb8c' : '#ff8e72';
+        const bg = insideMode
+          ? !evalData.isOnePercent
+            ? '#211215'
+            : insideEval.isTopOneOfOne
+            ? '#102e24'
+            : '#171411'
+          : evalData.isOnePercent
+          ? '#153d30'
+          : '#211215';
+        const acc = insideMode
+          ? !evalData.isOnePercent
+            ? '#ff8e72'
+            : insideEval.isTopOneOfOne
+            ? '#d4fb8c'
+            : '#f5d37a'
+          : evalData.isOnePercent
+          ? '#d4fb8c'
+          : '#ff8e72';
+
         roundRect(ctx, pad, y, cardW, h, 22);
         ctx.fillStyle = bg;
         ctx.fill();
 
         ctx.fillStyle = '#ffffff';
         ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('The 1% Verdict', pad + 24, y + 34);
+        ctx.fillText(
+          insideMode ? 'Inside the 1% Verdict' : 'The 1% Verdict',
+          pad + 24,
+          y + 34
+        );
 
-        // Badge pill
-        const badgeText = evalData.isOnePercent ? 'TOP 1% · MADE IT' : 'IT’S SO OVER · NGMI';
+        const badgeText = insideMode
+          ? !evalData.isOnePercent
+            ? 'EVICTED FROM 1%'
+            : insideEval.isTopOneOfOne
+            ? 'TOP 0.01% · ASCENDED'
+            : 'INSIDE THE 1%'
+          : evalData.isOnePercent
+          ? 'TOP 1% · MADE IT'
+          : 'IT’S SO OVER · NGMI';
         ctx.font = '700 14px "DM Sans", system-ui, sans-serif';
         const bw = ctx.measureText(badgeText).width + 24;
         roundRect(ctx, pad + cardW - bw - 22, y + 15, bw, 28, 14);
-        ctx.fillStyle = evalData.isOnePercent
-          ? 'rgba(212,251,140,0.2)'
-          : 'rgba(255,142,114,0.22)';
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
         ctx.fill();
         ctx.fillStyle = acc;
         ctx.fillText(badgeText, pad + cardW - bw - 10, y + 34);
 
-        // Metrics
         ctx.fillStyle = acc;
-        ctx.font = '700 48px "DM Sans", system-ui, sans-serif';
+        ctx.font = '700 46px "DM Sans", system-ui, sans-serif';
+        const natTop = insideMode
+          ? insideEval.compositeInsideTopPct
+          : evalData.compositeTopPct;
+        const wldTop = insideMode
+          ? insideEval.worldCompositeInsideTopPct
+          : evalData.worldCompositeTopPct;
+
         const natStr =
-          evalData.compositeTopPct <= 50
-            ? `Top ${formatCompactPercent(evalData.compositeTopPct)}`
-            : `Bottom ${formatCompactPercent(100 - evalData.compositeTopPct)}`;
+          insideMode && !evalData.isOnePercent
+            ? 'Outside 1%'
+            : natTop <= 50
+            ? `Top ${formatCompactPercent(natTop)}`
+            : `Bottom ${formatCompactPercent(100 - natTop)}`;
         const wldStr =
-          evalData.worldCompositeTopPct <= 50
-            ? `Top ${formatCompactPercent(evalData.worldCompositeTopPct)}`
-            : `Bottom ${formatCompactPercent(100 - evalData.worldCompositeTopPct)}`;
+          insideMode && !evalData.isWorldOnePercent
+            ? 'Outside 1%'
+            : wldTop <= 50
+            ? `Top ${formatCompactPercent(wldTop)}`
+            : `Bottom ${formatCompactPercent(100 - wldTop)}`;
+
         ctx.fillText(natStr, pad + 24, y + 96);
         ctx.fillText(wldStr, pad + cardW / 2 + 12, y + 96);
 
         ctx.fillStyle = '#e0d6d4';
         ctx.font = '500 17px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(`${sexWord} nationwide (copula)`, pad + 24, y + 126);
-        ctx.fillText('Worldwide (copula)', pad + cardW / 2 + 12, y + 126);
+        ctx.fillText(
+          insideMode
+            ? `Of Top 1% ${sexWord.toLowerCase()} nationwide`
+            : `${sexWord} nationwide (copula)`,
+          pad + 24,
+          y + 126
+        );
+        ctx.fillText(
+          insideMode ? 'Of Worldwide Top 1%' : 'Worldwide (copula)',
+          pad + cardW / 2 + 12,
+          y + 126
+        );
 
         ctx.fillStyle = 'rgba(255,255,255,0.72)';
         ctx.font = '500 15px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(evalData.verdict.subline, pad + 24, y + 156);
+        ctx.fillText(
+          insideMode ? insideEval.verdict.subline : evalData.verdict.subline,
+          pad + 24,
+          y + 156
+        );
       }
 
       if (b === 'income') {
@@ -172,22 +230,31 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         ctx.fillStyle = '#fbfff6';
         ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('Income', pad + 24, y + 34);
+        ctx.fillText(insideMode ? 'Income · Inside 1%' : 'Income', pad + 24, y + 34);
+
+        const incNat = insideMode
+          ? insideEval.incomeNatInsidePct
+          : evalData.incomeNatPct;
+        const incWld = insideMode
+          ? insideEval.incomeWorldInsidePct
+          : evalData.incomeWorldPct;
 
         ctx.fillStyle = '#d4fb8c';
         ctx.font = '700 44px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(formatTopOrBottom(evalData.incomeNatPct).full, pad + 24, y + 88);
-        ctx.fillText(
-          formatTopOrBottom(evalData.incomeWorldPct).full,
-          pad + cardW / 2 + 12,
-          y + 88
-        );
+        ctx.fillText(formatTopOrBottom(incNat).full, pad + 24, y + 88);
+        ctx.fillText(formatTopOrBottom(incWld).full, pad + cardW / 2 + 12, y + 88);
 
         ctx.fillStyle = '#d0e1d7';
         ctx.font = '500 17px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('Adults nationwide', pad + 24, y + 118);
         ctx.fillText(
-          `World · ${profile.worldMode === 'ppp' ? 'Price-adjusted' : 'Nominal'}`,
+          insideMode ? 'Of Top 1%ers nationwide' : 'Adults nationwide',
+          pad + 24,
+          y + 118
+        );
+        ctx.fillText(
+          `${insideMode ? 'World 1%' : 'World'} · ${
+            profile.worldMode === 'ppp' ? 'Price-adjusted' : 'Nominal'
+          }`,
           pad + cardW / 2 + 12,
           y + 118
         );
@@ -200,21 +267,30 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         ctx.fillStyle = '#2e234e';
         ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('Height', pad + 24, y + 34);
+        ctx.fillText(insideMode ? 'Height · Inside 1%' : 'Height', pad + 24, y + 34);
+
+        const htNat = insideMode ? insideEval.heightNatInsidePct : evalData.heightNatPct;
+        const htWld = insideMode
+          ? insideEval.heightWorldInsidePct
+          : evalData.heightWorldPct;
 
         ctx.fillStyle = '#503b9e';
         ctx.font = '700 44px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(formatTopOrBottom(evalData.heightNatPct).full, pad + 24, y + 86);
-        ctx.fillText(
-          formatTopOrBottom(evalData.heightWorldPct).full,
-          pad + cardW / 2 + 12,
-          y + 86
-        );
+        ctx.fillText(formatTopOrBottom(htNat).full, pad + 24, y + 86);
+        ctx.fillText(formatTopOrBottom(htWld).full, pad + cardW / 2 + 12, y + 86);
 
         ctx.fillStyle = '#494063';
         ctx.font = '500 17px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(`${sexWord} nationwide`, pad + 24, y + 116);
-        ctx.fillText(`${sexWord} worldwide`, pad + cardW / 2 + 12, y + 116);
+        ctx.fillText(
+          insideMode ? `Of Top 1% ${sexWord.toLowerCase()}` : `${sexWord} nationwide`,
+          pad + 24,
+          y + 116
+        );
+        ctx.fillText(
+          insideMode ? `World Top 1% ${sexWord.toLowerCase()}` : `${sexWord} worldwide`,
+          pad + cardW / 2 + 12,
+          y + 116
+        );
       }
 
       if (b === 'weight') {
@@ -224,26 +300,40 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         ctx.fillStyle = '#103949';
         ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(`Weight · BMI ${evalData.bmi.toFixed(1)}`, pad + 24, y + 34);
+        ctx.fillText(
+          insideMode
+            ? `Weight · BMI ${evalData.bmi.toFixed(1)} (Inside 1%)`
+            : `Weight · BMI ${evalData.bmi.toFixed(1)}`,
+          pad + 24,
+          y + 34
+        );
 
+        const bmiCdfVal = insideMode ? insideEval.bmiNatInsideCdf : evalData.bmiNatCdf;
         const bmiNat =
-          evalData.bmiNatCdf <= 0.5
-            ? `Lowest ${formatCompactPercent(evalData.bmiNatCdf * 100)}`
-            : `Highest ${formatCompactPercent((1 - evalData.bmiNatCdf) * 100)}`;
+          bmiCdfVal <= 0.5
+            ? `Lowest ${formatCompactPercent(bmiCdfVal * 100)}`
+            : `Highest ${formatCompactPercent((1 - bmiCdfVal) * 100)}`;
+        const physTop = insideMode
+          ? (1 - insideEval.physiqueNatInsidePct) * 100
+          : evalData.physiqueNatTopPct;
 
         ctx.fillStyle = '#086584';
         ctx.font = '700 44px "DM Sans", system-ui, sans-serif';
         ctx.fillText(bmiNat, pad + 24, y + 86);
-        ctx.fillText(
-          `Top ${formatCompactPercent(evalData.physiqueNatTopPct)}`,
-          pad + cardW / 2 + 12,
-          y + 86
-        );
+        ctx.fillText(`Top ${formatCompactPercent(physTop)}`, pad + cardW / 2 + 12, y + 86);
 
         ctx.fillStyle = '#315561';
         ctx.font = '500 17px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(`${sexWord} nationwide by BMI`, pad + 24, y + 116);
-        ctx.fillText('Physique score', pad + cardW / 2 + 12, y + 116);
+        ctx.fillText(
+          insideMode ? 'Of Top 1% peers by BMI' : `${sexWord} nationwide by BMI`,
+          pad + 24,
+          y + 116
+        );
+        ctx.fillText(
+          insideMode ? 'Physique inside 1%' : 'Physique score',
+          pad + cardW / 2 + 12,
+          y + 116
+        );
       }
 
       if (b === 'rel') {
@@ -253,20 +343,26 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         ctx.fillStyle = '#492915';
         ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-        ctx.fillText('Relationships', pad + 24, y + 34);
+        ctx.fillText(
+          insideMode ? 'Relationships · Inside 1%' : 'Relationships',
+          pad + 24,
+          y + 34
+        );
+
+        const relShare = insideMode
+          ? insideEval.relInsideSameStatusShare
+          : evalData.relationship.sameStatusShare;
 
         ctx.fillStyle = '#ad4b16';
         ctx.font = '700 44px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(
-          `${(evalData.relationship.sameStatusShare * 100).toFixed(1)}%`,
-          pad + 24,
-          y + 88
-        );
+        ctx.fillText(`${(relShare * 100).toFixed(1)}%`, pad + 24, y + 88);
 
         ctx.fillStyle = '#604430';
         ctx.font = '500 17px "DM Sans", system-ui, sans-serif';
         ctx.fillText(
-          `of ${sexWord.toLowerCase()} aged ${evalData.relationship.bracket.label} ${evalData.relationship.statusLabel}`,
+          `of ${insideMode ? 'Top 1% ' : ''}${sexWord.toLowerCase()} aged ${
+            evalData.relationship.bracket.label
+          } ${evalData.relationship.statusLabel}`,
           pad + 24,
           y + 118
         );
@@ -275,45 +371,52 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       y += h + gap;
     });
 
-    // Footer watermark matching youaredoingokay.com share card
     const footY = H - 28;
-    ctx.fillStyle = evalData.isOnePercent ? '#153d30' : '#211215';
+    const isGold = insideMode && evalData.isOnePercent && !insideEval.isTopOneOfOne;
+    const isGreen = insideMode ? insideEval.isTopOneOfOne : evalData.isOnePercent;
+    ctx.fillStyle = isGreen ? '#153d30' : isGold ? '#171411' : '#211215';
     ctx.beginPath();
-    ctx.arc(W / 2 - 96, footY - 7, 14, 0, Math.PI * 2);
+    ctx.arc(W / 2 - 102, footY - 7, 14, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = evalData.isOnePercent ? '#d4fb8c' : '#ff8e72';
+    ctx.strokeStyle = isGreen ? '#d4fb8c' : isGold ? '#f5d37a' : '#ff8e72';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.moveTo(W / 2 - 106, footY - 2);
+    ctx.moveTo(W / 2 - 112, footY - 2);
     ctx.bezierCurveTo(
-      W / 2 - 100,
+      W / 2 - 106,
       footY - 2,
-      W / 2 - 100,
+      W / 2 - 106,
       footY - 14,
-      W / 2 - 96,
+      W / 2 - 102,
       footY - 14
     );
     ctx.bezierCurveTo(
-      W / 2 - 92,
+      W / 2 - 98,
       footY - 14,
-      W / 2 - 92,
+      W / 2 - 98,
       footY - 2,
-      W / 2 - 86,
+      W / 2 - 92,
       footY - 2
     );
     ctx.stroke();
 
-    const footerBrand = evalData.isOnePercent
+    const footerBrand = insideMode
+      ? insideEval.isTopOneOfOne
+        ? 'YNGMI · Top 0.01%'
+        : 'YNGMI · Inside the 1%'
+      : evalData.isOnePercent
       ? 'YNGMI · We’re So Back'
       : 'YNGMI · It’s So Over';
     ctx.fillStyle = '#172c23';
     ctx.font = '700 21px "DM Sans", system-ui, sans-serif';
-    ctx.fillText(footerBrand, W / 2 - 76, footY);
+    ctx.fillText(footerBrand, W / 2 - 80, footY);
   }, [
     open,
     profile,
     evalData,
+    insideEval,
+    insideMode,
     includeVerdict,
     includeIncome,
     includeHeight,
@@ -328,7 +431,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const link = document.createElement('a');
-    link.download = `yngmi-verdict-${evalData.country.code.toLowerCase()}.png`;
+    link.download = insideMode
+      ? `yngmi-inside-1pct-${evalData.country.code.toLowerCase()}.png`
+      : `yngmi-verdict-${evalData.country.code.toLowerCase()}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   };
@@ -345,7 +450,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     >
       <div className="modal-card wide">
         <div className="modal-header">
-          <h2>Share verdict</h2>
+          <h2>{insideMode ? 'Share Inside-1% verdict' : 'Share verdict'}</h2>
           <button
             type="button"
             className="modal-close"
@@ -369,7 +474,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                 checked={includeVerdict}
                 onChange={(e) => setIncludeVerdict(e.target.checked)}
               />
-              <span>The 1% Verdict</span>
+              <span>{insideMode ? 'Inside the 1% Verdict' : 'The 1% Verdict'}</span>
             </label>
             <label className="check-row">
               <input

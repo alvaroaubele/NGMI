@@ -1154,3 +1154,355 @@ export function formatHeight(cm: number, unit: 'ft' | 'cm'): string {
   const { ft, inches } = cmToFtIn(cm);
   return `${ft}′ ${inches % 1 === 0 ? inches.toFixed(0) : inches.toFixed(1)}″`;
 }
+
+// ---------------------------------------------------------------------------
+// Inside the Top 1% Conditional Distribution Engine (Z_i | Z_composite >= z_0.99)
+// ---------------------------------------------------------------------------
+
+const Z_TOP_001 = 3.719016485; // Φ⁻¹(0.9999) — Top 1% of the 1% (0.01% overall)
+const INV_MILLS_TOP_1 = 2.66521422; // φ(z_0.99) / 0.01 = E[Z_c | Z_c >= z_0.99]
+
+/**
+ * Exact conditional survival probability P(Z_i >= zVal | Z_c >= z_0.99)
+ * using our 2D bivariate normal upper tail integration.
+ */
+function conditionalUpperProbGivenTop1(zVal: number, rhoIC: number): number {
+  const rho = Math.max(-0.97, Math.min(0.97, rhoIC));
+  const joint = mvNormalUpperTail(
+    [zVal, Z_TOP_1],
+    [
+      [1, rho],
+      [rho, 1],
+    ]
+  );
+  return Math.min(0.9999, Math.max(1e-6, joint / 0.01));
+}
+
+/**
+ * Exact conditional quantile z* such that P(Z_i <= z* | Z_c >= z_0.99) = cumProb.
+ */
+export function conditionalQuantileGivenTop1(cumProb: number, rhoIC: number): number {
+  const targetUpper = Math.min(0.9995, Math.max(0.0005, 1 - cumProb));
+  let lo = -3.5;
+  let hi = 6.2;
+  for (let i = 0; i < 24; i++) {
+    const mid = 0.5 * (lo + hi);
+    const upper = conditionalUpperProbGivenTop1(mid, rhoIC);
+    if (upper > targetUpper) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return 0.5 * (lo + hi);
+}
+
+/** Compute correlations Corr(Z_i, Z_composite) = (R * w)_i / sigma_c */
+function traitCompositeCorrelations(
+  R: number[][],
+  w: [number, number, number, number],
+  sigmaC: number
+): [number, number, number, number] {
+  const res: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    let dot = 0;
+    for (let j = 0; j < 4; j++) {
+      dot += R[i][j] * w[j];
+    }
+    res.push(Math.max(-0.97, Math.min(0.97, dot / Math.max(1e-6, sigmaC))));
+  }
+  return res as [number, number, number, number];
+}
+
+export interface InsideOnePercentEvaluation {
+  /** Conditional composite rank within the country's Top 1% (0..100, <= 1.0 means Top 0.01% overall!) */
+  compositeInsideTopPct: number;
+  worldCompositeInsideTopPct: number;
+  isTopOneOfOne: boolean;
+  isWorldTopOneOfOne: boolean;
+  sigmaGapToTop001: number;
+  requiredIncomeForTop001UsdMo: number | null;
+  verdict: VerdictTier;
+
+  /** Trait-to-composite correlations ρ(Z_i, Z_c) driving conditional peer shift */
+  traitCorrsWithComposite: [number, number, number, number];
+  worldTraitCorrsWithComposite: [number, number, number, number];
+
+  /** Income conditional on being in the Top 1% */
+  incomeNatInsidePct: number; // 0..1 cumulative inside country's 1%
+  incomeWorldInsidePct: number; // 0..1 cumulative inside world's 1%
+  incomeNatInsideKnotsUsdMo: [number, number, number, number, number]; // [p50, p75, p90, p95, p99] of 1%ers
+  incomeWorldInsideKnotsUsdMo: [number, number, number, number, number];
+  incomeInsideMedianUsdMo: number;
+  incomeTop001UsdMo: number;
+
+  /** Height conditional on being in the Top 1% */
+  heightNatInsidePct: number;
+  heightWorldInsidePct: number;
+  heightInsideMeanCm: number;
+  heightWorldInsideMeanCm: number;
+  heightTop001Cm: number;
+
+  /** Weight / Physique conditional on being in the Top 1% */
+  physiqueNatInsidePct: number;
+  physiqueWorldInsidePct: number;
+  bmiNatInsideCdf: number;
+  bmiWorldInsideCdf: number;
+  bmiInsideMedian: number;
+
+  /** Relationships conditional on being in the Top 1% */
+  relInsideNever: number;
+  relInsideMarried: number;
+  relInsidePreviously: number;
+  relInsideSameStatusShare: number;
+  relInsideMostCommon: 'most common' | 'less common';
+}
+
+export function getInsideVerdictTier(
+  isStillOnePercent: boolean,
+  insideTopPct: number
+): VerdictTier {
+  if (!isStillOnePercent) {
+    return {
+      badge: 'EVICTED FROM THE 1%',
+      headline: 'You fell out of the 1%.',
+      subline: 'Your current stats no longer clear the 1% velvet rope. Back to the general pool.',
+      madeIt: false,
+      tone: 'cooked',
+    };
+  }
+  if (insideTopPct <= 1.0) {
+    return {
+      badge: 'TOP 1% OF THE 1% · ASCENDED',
+      headline: 'Top 0.01%. You actually won.',
+      subline: 'You cleared the 1% inside the 1%. There is no deeper level left.',
+      madeIt: true,
+      tone: 'victory',
+    };
+  }
+  if (insideTopPct <= 10.0) {
+    return {
+      badge: 'TOP 10% OF THE 1% · STILL OVER',
+      headline: 'Elite among elites. Still not 0.01%.',
+      subline: 'Impressive to civilians, yet still locked out of the top 1% of the 1%.',
+      madeIt: false,
+      tone: 'close',
+    };
+  }
+  if (insideTopPct <= 45.0) {
+    return {
+      badge: 'UPPER-MID 1% · NGMI AGAIN',
+      headline: 'Upper-mid inside the 1%.',
+      subline: 'You beat 99% of your country, only to find a whole new hierarchy above you.',
+      madeIt: false,
+      tone: 'over',
+    };
+  }
+  if (insideTopPct <= 75.0) {
+    return {
+      badge: 'MID-TIER 1% · IT’S OVER AGAIN',
+      headline: 'Statistically mid inside the 1%.',
+      subline: 'Congrats on making the 1%. At Davos, you are basically invisible.',
+      madeIt: false,
+      tone: 'over',
+    };
+  }
+  return {
+    badge: 'BOTTOM OF THE 1% · VELVET ROPE',
+    headline: 'Barely past the 1% door.',
+    subline: 'You made the 1% on a technicality. The real 1%ers think you are staff.',
+    madeIt: false,
+    tone: 'cooked',
+  };
+}
+
+/** Inverse slider helper: map a cumulative percentile inside the 1% back to USD/mo */
+export function insidePercentileToIncomeUsdMo(
+  insideCumProb: number,
+  rhoIncC: number,
+  knots: [number, number, number, number, number, number, number],
+  paretoAlpha: number
+): number {
+  const z = conditionalQuantileGivenTop1(insideCumProb, rhoIncC);
+  return percentileToIncome(normalCdf(z), knots, paretoAlpha);
+}
+
+export function evaluateInsideOnePercent(
+  profile: UserProfile,
+  evalData: FullEvaluation
+): InsideOnePercentEvaluation {
+  const { country, weights, correlations, sigmaCorrelated } = evalData;
+  const w = weights.weights;
+
+  // 1. Composite conditional rank within Top 1%
+  const compositeInsideTopPct = Math.min(100, Math.max(0.001, evalData.compositeTopPct * 100));
+  const worldCompositeInsideTopPct = Math.min(
+    100,
+    Math.max(0.001, evalData.worldCompositeTopPct * 100)
+  );
+  const isTopOneOfOne = evalData.compositeTopPct <= 0.01;
+  const isWorldTopOneOfOne = evalData.worldCompositeTopPct <= 0.01;
+  const sigmaGapToTop001 = Z_TOP_001 - evalData.compositeZ;
+
+  // Minimum monthly USD income required to reach Top 0.01% (Top 1% of the 1%)
+  const nonIncomeContrib =
+    w[1] * evalData.heightNatZ +
+    w[2] * evalData.physiqueNatZ +
+    w[3] * evalData.relationship.z;
+  const reqZInc001 = (Z_TOP_001 * sigmaCorrelated - nonIncomeContrib) / Math.max(0.05, w[0]);
+  let requiredIncomeForTop001UsdMo: number | null = null;
+  if (reqZInc001 <= 5.2) {
+    requiredIncomeForTop001UsdMo = percentileToIncome(
+      normalCdf(reqZInc001),
+      country.incomeUsdMo,
+      country.paretoAlpha
+    );
+  }
+
+  // 2. Trait correlations with national and world composite
+  const traitCorrs = traitCompositeCorrelations(correlations.matrix, w, sigmaCorrelated);
+
+  const worldCorrInfo = buildCorrelationMatrix(0.62, profile.sex, profile.age);
+  let varWorld = 0;
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      varWorld += w[i] * w[j] * worldCorrInfo.matrix[i][j];
+    }
+  }
+  const sigmaWorld = Math.sqrt(Math.max(1e-6, varWorld));
+  const worldTraitCorrs = traitCompositeCorrelations(worldCorrInfo.matrix, w, sigmaWorld);
+
+  // 3. Conditional Income inside the 1%
+  const incomeNatInsidePct = 1 - conditionalUpperProbGivenTop1(evalData.incomeNatZ, traitCorrs[0]);
+  const incomeWorldInsidePct =
+    1 - conditionalUpperProbGivenTop1(evalData.incomeWorldZ, worldTraitCorrs[0]);
+
+  const worldKnots =
+    profile.worldMode === 'ppp'
+      ? WORLD_BENCHMARK.incomePppUsdMo
+      : WORLD_BENCHMARK.incomeNominalUsdMo;
+
+  const tierProbs = [0.5, 0.75, 0.9, 0.95, 0.99] as const;
+  const incomeNatInsideKnotsUsdMo = tierProbs.map((p) =>
+    insidePercentileToIncomeUsdMo(p, traitCorrs[0], country.incomeUsdMo, country.paretoAlpha)
+  ) as [number, number, number, number, number];
+
+  const incomeWorldInsideKnotsUsdMo = tierProbs.map((p) =>
+    insidePercentileToIncomeUsdMo(
+      p,
+      worldTraitCorrs[0],
+      worldKnots,
+      WORLD_BENCHMARK.paretoAlpha
+    )
+  ) as [number, number, number, number, number];
+
+  // 4. Conditional Height inside the 1%
+  const htSd = profile.sex === 'm' ? 7.0 : 6.4;
+  const worldHtMean =
+    profile.sex === 'm' ? WORLD_BENCHMARK.heightCm.m : WORLD_BENCHMARK.heightCm.f;
+  const worldHtSd =
+    profile.sex === 'm' ? WORLD_BENCHMARK.heightCm.sdM : WORLD_BENCHMARK.heightCm.sdF;
+
+  const heightNatInsidePct = 1 - conditionalUpperProbGivenTop1(evalData.heightNatZ, traitCorrs[1]);
+  const heightWorldInsidePct =
+    1 - conditionalUpperProbGivenTop1(evalData.heightWorldZ, worldTraitCorrs[1]);
+
+  const heightInsideMeanCm =
+    evalData.heightCohortMeanCm + traitCorrs[1] * INV_MILLS_TOP_1 * htSd;
+  const heightWorldInsideMeanCm =
+    worldHtMean + worldTraitCorrs[1] * INV_MILLS_TOP_1 * worldHtSd;
+  const heightTop001Cm =
+    evalData.heightCohortMeanCm + conditionalQuantileGivenTop1(0.99, traitCorrs[1]) * htSd;
+
+  // 5. Conditional Weight / Physique inside the 1%
+  const physiqueNatInsidePct =
+    1 - conditionalUpperProbGivenTop1(evalData.physiqueNatZ, traitCorrs[2]);
+  const physiqueWorldInsidePct =
+    1 - conditionalUpperProbGivenTop1(evalData.physiqueWorldZ, worldTraitCorrs[2]);
+
+  // Estimate leaner BMI distribution inside the country's Top 1%
+  const optBmi = profile.sex === 'm' ? 22.4 : 21.0;
+  const leanPull = Math.min(0.82, Math.max(0.15, traitCorrs[2] * 1.15));
+  const bmiInsideMedian =
+    evalData.bmiNatMedian + (optBmi - evalData.bmiNatMedian) * leanPull;
+  const popBmiSd = profile.sex === 'm' ? country.bmiMean.sdM : country.bmiMean.sdF;
+  const insideBmiSd = Math.max(2.1, popBmiSd * 0.62);
+  const bmiNatInsideCdf = bmiCdf(evalData.bmi, bmiInsideMedian, insideBmiSd);
+
+  const worldBmiMean =
+    profile.sex === 'm' ? WORLD_BENCHMARK.bmiMean.m : WORLD_BENCHMARK.bmiMean.f;
+  const worldBmiSd =
+    profile.sex === 'm' ? WORLD_BENCHMARK.bmiMean.sdM : WORLD_BENCHMARK.bmiMean.sdF;
+  const worldInsideBmiMean = worldBmiMean + (optBmi - worldBmiMean) * leanPull;
+  const bmiWorldInsideCdf = bmiCdf(
+    evalData.bmi,
+    worldInsideBmiMean,
+    Math.max(2.2, worldBmiSd * 0.65)
+  );
+
+  // 6. Conditional Relationships inside the 1% (exponential tilt via ρ_rel,c * λ)
+  const b = evalData.relationship.bracket;
+  const relShift = Math.max(0, traitCorrs[3] * INV_MILLS_TOP_1);
+  // Tilt weights toward married/partnered proportionally to relationship correlation with 1%
+  const wNever = b.never * Math.exp(-0.55 * relShift);
+  const wMarried = b.married * Math.exp(0.75 * relShift);
+  const wPrev = b.previously * Math.exp(-0.1 * relShift);
+  const wSum = Math.max(1e-6, wNever + wMarried + wPrev);
+
+  const relInsideNever = wNever / wSum;
+  const relInsideMarried = wMarried / wSum;
+  const relInsidePreviously = wPrev / wSum;
+
+  const relInsideSameStatusShare =
+    profile.marriage === 'now'
+      ? relInsideMarried
+      : profile.marriage === 'before'
+      ? relInsidePreviously
+      : relInsideNever;
+
+  const topRelKey =
+    relInsideMarried >= relInsideNever && relInsideMarried >= relInsidePreviously
+      ? 'now'
+      : relInsideNever >= relInsidePreviously
+      ? 'never'
+      : 'before';
+
+  return {
+    compositeInsideTopPct,
+    worldCompositeInsideTopPct,
+    isTopOneOfOne,
+    isWorldTopOneOfOne,
+    sigmaGapToTop001,
+    requiredIncomeForTop001UsdMo,
+    verdict: getInsideVerdictTier(evalData.isOnePercent, compositeInsideTopPct),
+
+    traitCorrsWithComposite: traitCorrs,
+    worldTraitCorrsWithComposite: worldTraitCorrs,
+
+    incomeNatInsidePct,
+    incomeWorldInsidePct,
+    incomeNatInsideKnotsUsdMo,
+    incomeWorldInsideKnotsUsdMo,
+    incomeInsideMedianUsdMo: incomeNatInsideKnotsUsdMo[0],
+    incomeTop001UsdMo: incomeNatInsideKnotsUsdMo[4],
+
+    heightNatInsidePct,
+    heightWorldInsidePct,
+    heightInsideMeanCm,
+    heightWorldInsideMeanCm,
+    heightTop001Cm,
+
+    physiqueNatInsidePct,
+    physiqueWorldInsidePct,
+    bmiNatInsideCdf,
+    bmiWorldInsideCdf,
+    bmiInsideMedian,
+
+    relInsideNever,
+    relInsideMarried,
+    relInsidePreviously,
+    relInsideSameStatusShare,
+    relInsideMostCommon: topRelKey === profile.marriage ? 'most common' : 'less common',
+  };
+}
+

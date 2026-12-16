@@ -8,6 +8,8 @@ import {
   formatProbability,
   formatTopOrBottom,
   type FullEvaluation,
+  type InsideOnePercentEvaluation,
+  insidePercentileToIncomeUsdMo,
   percentileToIncome,
   usdMonthlyToDisplayAmount,
   type UserProfile,
@@ -37,8 +39,12 @@ export type DetailModalKind =
 interface ResultCardsProps {
   profile: UserProfile;
   evalData: FullEvaluation;
+  insideEval: InsideOnePercentEvaluation;
+  insideMode: boolean;
   onUpdateProfile: (patch: Partial<UserProfile>) => void;
   onOpenModal: (kind: DetailModalKind) => void;
+  onEnterInsideMode: () => void;
+  onExitInsideMode: () => void;
 }
 
 const BillsSlider: React.FC<{
@@ -76,7 +82,6 @@ const BillsSlider: React.FC<{
 };
 
 const BarbellViz: React.FC<{ bmiCdf: number }> = ({ bmiCdf }) => {
-  // Exact left-to-right fill barbell SVG mirroring youaredoingokay.com's weight card
   const pct = Math.min(0.98, Math.max(0.02, bmiCdf));
   const clipW = 280 * pct;
   return (
@@ -97,7 +102,6 @@ const BarbellViz: React.FC<{ bmiCdf: number }> = ({ bmiCdf }) => {
           </pattern>
         </defs>
 
-        {/* Unfilled barbell silhouette */}
         <g fill="#a1cfda">
           <rect x="4" y="13" width="8" height="12" rx="3" />
           <rect x="15" y="8" width="11" height="22" rx="3.5" />
@@ -108,10 +112,8 @@ const BarbellViz: React.FC<{ bmiCdf: number }> = ({ bmiCdf }) => {
           <rect x="268" y="13" width="8" height="12" rx="3" />
         </g>
 
-        {/* Knurl texture on bar */}
         <rect x="58" y="15" width="164" height="8" rx="3" fill="url(#bar-knurl)" />
 
-        {/* Filled portion */}
         <g fill="#086584" clipPath="url(#barbell-fill-clip)">
           <rect x="4" y="13" width="8" height="12" rx="3" />
           <rect x="15" y="8" width="11" height="22" rx="3.5" />
@@ -161,29 +163,48 @@ const HeartsRow: React.FC<{ share01: number }> = ({ share01 }) => {
 export const ResultCards: React.FC<ResultCardsProps> = ({
   profile,
   evalData,
+  insideEval,
+  insideMode,
   onUpdateProfile,
   onOpenModal,
+  onEnterInsideMode,
+  onExitInsideMode,
 }) => {
   const { country } = evalData;
   const sexWord = profile.sex === 'm' ? 'men' : 'women';
+  const currSym = profile.incomeCurrency === 'USD' ? '$' : country.currency.symbol;
 
-  const currSym =
-    profile.incomeCurrency === 'USD' ? '$' : country.currency.symbol;
+  // Select active metrics depending on whether we are viewing General Population or Inside the 1%
+  const activeIncomeNatPct = insideMode ? insideEval.incomeNatInsidePct : evalData.incomeNatPct;
+  const activeIncomeWorldPct = insideMode
+    ? insideEval.incomeWorldInsidePct
+    : evalData.incomeWorldPct;
 
-  const incNatLabel = formatTopOrBottom(evalData.incomeNatPct);
-  const incWorldLabel = formatTopOrBottom(evalData.incomeWorldPct);
-  const htNatLabel = formatTopOrBottom(evalData.heightNatPct);
-  const htWorldLabel = formatTopOrBottom(evalData.heightWorldPct);
+  const activeHeightNatPct = insideMode ? insideEval.heightNatInsidePct : evalData.heightNatPct;
+  const activeHeightWorldPct = insideMode
+    ? insideEval.heightWorldInsidePct
+    : evalData.heightWorldPct;
 
-  const bmiLower = evalData.bmiNatCdf <= 0.5;
+  const activeBmiNatCdf = insideMode ? insideEval.bmiNatInsideCdf : evalData.bmiNatCdf;
+  const activeBmiWorldCdf = insideMode ? insideEval.bmiWorldInsideCdf : evalData.bmiWorldCdf;
+  const activePhysiqueTopPct = insideMode
+    ? (1 - insideEval.physiqueNatInsidePct) * 100
+    : evalData.physiqueNatTopPct;
+
+  const incNatLabel = formatTopOrBottom(activeIncomeNatPct);
+  const incWorldLabel = formatTopOrBottom(activeIncomeWorldPct);
+  const htNatLabel = formatTopOrBottom(activeHeightNatPct);
+  const htWorldLabel = formatTopOrBottom(activeHeightWorldPct);
+
+  const bmiLower = activeBmiNatCdf <= 0.5;
   const bmiNatDisplay = bmiLower
-    ? `Lowest ${formatCompactPercent(evalData.bmiNatCdf * 100)}`
-    : `Highest ${formatCompactPercent((1 - evalData.bmiNatCdf) * 100)}`;
+    ? `Lowest ${formatCompactPercent(activeBmiNatCdf * 100)}`
+    : `Highest ${formatCompactPercent((1 - activeBmiNatCdf) * 100)}`;
 
-  const bmiWorldLower = evalData.bmiWorldCdf <= 0.5;
+  const bmiWorldLower = activeBmiWorldCdf <= 0.5;
   const bmiWorldDisplay = bmiWorldLower
-    ? `Lowest ${formatCompactPercent(evalData.bmiWorldCdf * 100)}`
-    : `Highest ${formatCompactPercent((1 - evalData.bmiWorldCdf) * 100)}`;
+    ? `Lowest ${formatCompactPercent(activeBmiWorldCdf * 100)}`
+    : `Highest ${formatCompactPercent((1 - activeBmiWorldCdf) * 100)}`;
 
   const bmiPillClass =
     evalData.bmiCategory === 'Healthy weight'
@@ -192,9 +213,16 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
       ? 'obese'
       : 'warn';
 
-  // Reverse income slider handlers (drag bars to solve for income!)
+  // Reverse income sliders (calibrated to general population OR conditional 1% distribution!)
   const handleSlideNationalIncome = (p01: number) => {
-    const usdMo = percentileToIncome(p01, country.incomeUsdMo, country.paretoAlpha);
+    const usdMo = insideMode
+      ? insidePercentileToIncomeUsdMo(
+          p01,
+          insideEval.traitCorrsWithComposite[0],
+          country.incomeUsdMo,
+          country.paretoAlpha
+        )
+      : percentileToIncome(p01, country.incomeUsdMo, country.paretoAlpha);
     const displayAmt = usdMonthlyToDisplayAmount(usdMo, profile, country);
     onUpdateProfile({ incomeAmount: Math.round(displayAmt) });
   };
@@ -204,7 +232,14 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
       profile.worldMode === 'ppp'
         ? WORLD_BENCHMARK.incomePppUsdMo
         : WORLD_BENCHMARK.incomeNominalUsdMo;
-    const worldUsdMo = percentileToIncome(p01, knots, WORLD_BENCHMARK.paretoAlpha);
+    const worldUsdMo = insideMode
+      ? insidePercentileToIncomeUsdMo(
+          p01,
+          insideEval.worldTraitCorrsWithComposite[0],
+          knots,
+          WORLD_BENCHMARK.paretoAlpha
+        )
+      : percentileToIncome(p01, knots, WORLD_BENCHMARK.paretoAlpha);
     const actualUsdMo =
       profile.worldMode === 'ppp'
         ? worldUsdMo * Math.max(0.18, country.currency.priceLevel)
@@ -213,16 +248,12 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
     onUpdateProfile({ incomeAmount: Math.round(displayAmt) });
   };
 
-  // Display amounts for footers
-  const ageMedianDisp = usdMonthlyToDisplayAmount(
-    evalData.incomeAgeMedianUsdMo,
-    profile,
-    country
-  );
-  const ageMult =
-    evalData.incomeAgeMedianUsdMo > 0
-      ? evalData.incomeUsdMonthly / evalData.incomeAgeMedianUsdMo
-      : 0;
+  // Income footer comparison
+  const refMedianUsdMo = insideMode
+    ? insideEval.incomeInsideMedianUsdMo
+    : evalData.incomeAgeMedianUsdMo;
+  const refMedianDisp = usdMonthlyToDisplayAmount(refMedianUsdMo, profile, country);
+  const refMult = refMedianUsdMo > 0 ? evalData.incomeUsdMonthly / refMedianUsdMo : 0;
 
   const reqTop1Display =
     evalData.requiredIncomeForTop1UsdMo !== null
@@ -233,7 +264,24 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
         )
       : null;
 
-  const heightDiffCm = profile.heightCm - evalData.heightCohortMeanCm;
+  const reqTop001Display =
+    insideEval.requiredIncomeForTop001UsdMo !== null
+      ? formatMoney(
+          usdMonthlyToDisplayAmount(
+            insideEval.requiredIncomeForTop001UsdMo,
+            profile,
+            country
+          ),
+          currSym,
+          profile.incomePeriod
+        )
+      : null;
+
+  // Height footer comparison
+  const refHeightMeanCm = insideMode
+    ? insideEval.heightInsideMeanCm
+    : evalData.heightCohortMeanCm;
+  const heightDiffCm = profile.heightCm - refHeightMeanCm;
   const heightDiffText =
     profile.heightUnit === 'ft'
       ? `${Math.abs(heightDiffCm / 2.54).toFixed(1)} in ${
@@ -243,24 +291,59 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
           heightDiffCm >= 0 ? 'above' : 'below'
         }`;
 
-  // Composite percentile fill width (non-linear visual zoom near the 1% right tail)
-  const compositePercentile01 = 1 - evalData.compositeTopPct / 100;
-  const visualFillPct = Math.min(100, Math.max(2, compositePercentile01 * 100));
+  // Relationships active shares
+  const relShare = insideMode
+    ? insideEval.relInsideSameStatusShare
+    : evalData.relationship.sameStatusShare;
+  const relNever = insideMode
+    ? insideEval.relInsideNever
+    : evalData.relationship.bracket.never;
+  const relMarried = insideMode
+    ? insideEval.relInsideMarried
+    : evalData.relationship.bracket.married;
+  const relPrev = insideMode
+    ? insideEval.relInsidePreviously
+    : evalData.relationship.bracket.previously;
+  const relMostCommon = insideMode
+    ? insideEval.relInsideMostCommon
+    : evalData.relationship.mostCommonLabel;
+
+  // Hero Verdict Card state
+  const verdictCardClasses = ['card', 'card-span-2', 'card-verdict'];
+  if (insideMode) {
+    verdictCardClasses.push('inside-mode');
+    if (!evalData.isOnePercent) verdictCardClasses.push('evicted');
+    else if (insideEval.isTopOneOfOne) verdictCardClasses.push('victory');
+  } else if (evalData.isOnePercent) {
+    verdictCardClasses.push('victory');
+  }
+
+  const activeVerdict = insideMode ? insideEval.verdict : evalData.verdict;
+  const activeNatTopPct = insideMode
+    ? insideEval.compositeInsideTopPct
+    : evalData.compositeTopPct;
+  const activeWorldTopPct = insideMode
+    ? insideEval.worldCompositeInsideTopPct
+    : evalData.worldCompositeTopPct;
+
+  const visualFillPct = insideMode
+    ? evalData.isOnePercent
+      ? Math.min(100, Math.max(2, 100 - insideEval.compositeInsideTopPct))
+      : 2
+    : Math.min(100, Math.max(2, 100 - evalData.compositeTopPct));
 
   return (
-    <section className="results" aria-label="Your 1% comparisons">
-      {/* 1. HERO 1% VERDICT CARD */}
-      <article
-        className={`card card-span-2 card-verdict ${
-          evalData.isOnePercent ? 'victory' : ''
-        }`}
-        id="card-verdict"
-      >
+    <section
+      className="results"
+      aria-label={insideMode ? 'Your rankings inside the Top 1%' : 'Your 1% comparisons'}
+    >
+      {/* 1. HERO VERDICT CARD */}
+      <article className={verdictCardClasses.join(' ')} id="card-verdict">
         <div className="card-head">
           <div className="card-title">
             <CrownTailIcon />
-            <span>The 1% Verdict</span>
-            <span className="verdict-pill">{evalData.verdict.badge}</span>
+            <span>{insideMode ? 'Inside the 1% Verdict' : 'The 1% Verdict'}</span>
+            <span className="verdict-pill">{activeVerdict.badge}</span>
           </div>
 
           <select
@@ -280,20 +363,26 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
         </div>
 
         <div className="card-split card-split-divider">
-          {/* Left: Country-specific correlation-adjusted composite */}
+          {/* Left: National Rank */}
           <div>
             <p className="metric" id="verdict-national-metric">
-              {evalData.compositeTopPct <= 50
-                ? `Top ${formatCompactPercent(evalData.compositeTopPct)}`
-                : `Bottom ${formatCompactPercent(100 - evalData.compositeTopPct)}`}
+              {insideMode && !evalData.isOnePercent
+                ? 'Outside 1%'
+                : activeNatTopPct <= 50
+                ? `Top ${formatCompactPercent(activeNatTopPct)}`
+                : `Bottom ${formatCompactPercent(100 - activeNatTopPct)}`}
             </p>
             <div className="metric-sub">
               <FlagIcon code={country.code} name={country.name} />
               <span>
-                of {sexWord} in {country.name} · Copula-adjusted
+                {insideMode
+                  ? `of Top 1% ${sexWord} in ${country.name} (${formatCompactPercent(
+                      evalData.compositeTopPct
+                    )} overall)`
+                  : `of ${sexWord} in ${country.name} · Copula-adjusted`}
               </span>
             </div>
-            <p className="verdict-quip">{evalData.verdict.subline}</p>
+            <p className="verdict-quip">{activeVerdict.subline}</p>
 
             <div className="tail-bar-wrap">
               <div className="tail-bar-track">
@@ -301,61 +390,174 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
                   className="tail-bar-fill"
                   style={{ width: `${visualFillPct}%` }}
                 />
-                <div className="tail-bar-zone" title="Top 1% cutoff" />
+                <div
+                  className="tail-bar-zone"
+                  title={insideMode ? 'Top 1% of 1% (0.01%)' : 'Top 1% cutoff'}
+                />
               </div>
               <div className="tail-bar-labels tabular">
-                <span>0% (NGMI)</span>
+                <span>{insideMode ? 'Bottom of 1%' : '0% (NGMI)'}</span>
                 <span>
-                  {evalData.isOnePercent
-                    ? `Cleared Top 1% by +${Math.abs(evalData.sigmaGapToOnePercent).toFixed(2)}σ`
+                  {insideMode
+                    ? !evalData.isOnePercent
+                      ? `${evalData.sigmaGapToOnePercent.toFixed(2)}σ below 1% cutoff`
+                      : insideEval.isTopOneOfOne
+                      ? `Cleared Top 0.01% by +${Math.abs(
+                          insideEval.sigmaGapToTop001
+                        ).toFixed(2)}σ`
+                      : `${insideEval.sigmaGapToTop001.toFixed(2)}σ short of Top 0.01%`
+                    : evalData.isOnePercent
+                    ? `Cleared Top 1% by +${Math.abs(
+                        evalData.sigmaGapToOnePercent
+                      ).toFixed(2)}σ`
                     : `${evalData.sigmaGapToOnePercent.toFixed(2)}σ short of Top 1%`}
                 </span>
-                <span>Top 1%</span>
+                <span>{insideMode ? 'Top 0.01%' : 'Top 1%'}</span>
               </div>
             </div>
           </div>
 
-          {/* Right: Global 1% + Naive vs Correlated Joint Odds */}
+          {/* Right: Worldwide Rank + Copula Box */}
           <div>
             <p className="metric">
-              {evalData.worldCompositeTopPct <= 50
-                ? `Top ${formatCompactPercent(evalData.worldCompositeTopPct)}`
-                : `Bottom ${formatCompactPercent(100 - evalData.worldCompositeTopPct)}`}
+              {insideMode && !evalData.isWorldOnePercent
+                ? 'Outside 1%'
+                : activeWorldTopPct <= 50
+                ? `Top ${formatCompactPercent(activeWorldTopPct)}`
+                : `Bottom ${formatCompactPercent(100 - activeWorldTopPct)}`}
             </p>
             <div className="metric-sub">
               <GlobeIcon />
               <span>
-                Worldwide · {evalData.isWorldOnePercent ? 'Global Top 1%' : 'Not Global 1%'}
+                {insideMode
+                  ? evalData.isWorldOnePercent
+                    ? `of Worldwide Top 1% (${
+                        insideEval.isWorldTopOneOfOne ? 'Global 0.01%' : 'Not 0.01%'
+                      })`
+                    : 'Not in Worldwide Top 1%'
+                  : `Worldwide · ${
+                      evalData.isWorldOnePercent ? 'Global Top 1%' : 'Not Global 1%'
+                    }`}
               </span>
             </div>
 
-            <div className="copula-compare-box">
-              <span className="k">Naive Income × Height</span>
-              <span className="v">{formatProbability(evalData.incHtNaiveProb)}</span>
+            {insideMode ? (
+              <div className="copula-compare-box">
+                <span className="k">Overall {country.name} rank</span>
+                <span className="v">Top {formatCompactPercent(evalData.compositeTopPct)}</span>
 
-              <span className="k">
-                Correlated (r = {evalData.correlations.rIncHt >= 0 ? '+' : ''}
-                {evalData.correlations.rIncHt.toFixed(2)})
-              </span>
-              <span className="v accent">
-                {formatProbability(evalData.incHtCopulaProb)} ({formatOneInX(evalData.incHtCopulaProb)})
-              </span>
+                <span className="k">Standing inside the 1%</span>
+                <span className="v accent">
+                  {evalData.isOnePercent
+                    ? `Top ${formatCompactPercent(insideEval.compositeInsideTopPct)} of 1%ers`
+                    : 'Evicted'}
+                </span>
 
-              <span className="k">All-metrics Copula vs Naive</span>
-              <span className="v">
-                {evalData.allLift >= 1.05
-                  ? `${evalData.allLift.toFixed(1)}× more common`
-                  : evalData.allLift <= 0.95
-                  ? `${(1 / evalData.allLift).toFixed(1)}× rarer`
-                  : '≈ neutral'}
-              </span>
-            </div>
+                <span className="k">1 in N adults in {country.name}</span>
+                <span className="v">
+                  {formatOneInX(Math.max(1e-7, evalData.compositeTopPct / 100))}
+                </span>
+              </div>
+            ) : (
+              <div className="copula-compare-box">
+                <span className="k">Naive Income × Height</span>
+                <span className="v">{formatProbability(evalData.incHtNaiveProb)}</span>
+
+                <span className="k">
+                  Correlated (r = {evalData.correlations.rIncHt >= 0 ? '+' : ''}
+                  {evalData.correlations.rIncHt.toFixed(2)})
+                </span>
+                <span className="v accent">
+                  {formatProbability(evalData.incHtCopulaProb)} (
+                  {formatOneInX(evalData.incHtCopulaProb)})
+                </span>
+
+                <span className="k">All-metrics Copula vs Naive</span>
+                <span className="v">
+                  {evalData.allLift >= 1.05
+                    ? `${evalData.allLift.toFixed(1)}× more common`
+                    : evalData.allLift <= 0.95
+                    ? `${(1 / evalData.allLift).toFixed(1)}× rarer`
+                    : '≈ neutral'}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
+        {/* UNLOCKED LINK STRIP: Appears as soon as you reach Top 1% on main view */}
+        {!insideMode && evalData.isOnePercent && (
+          <div className="unlock-strip" id="inside-1pct-unlock-banner">
+            <div className="unlock-strip-copy">
+              <strong>New view unlocked:</strong> You’re in the Top 1% (Top{' '}
+              {formatCompactPercent(insideEval.compositeInsideTopPct)} of 1%ers). Want to
+              see all these cards ranked strictly <strong>inside the 1%</strong>?
+            </div>
+            <a
+              href="#inside-1pct"
+              id="link-card-inside-1pct"
+              className="unlock-link-btn"
+              onClick={(e) => {
+                e.preventDefault();
+                onEnterInsideMode();
+              }}
+            >
+              See where I rank inside the 1% <ChevronRightIcon size={14} />
+            </a>
+          </div>
+        )}
+
+        {/* EVICTED BANNER: Appears if user edited stats below 1% while in Inside-1% mode */}
+        {insideMode && !evalData.isOnePercent && (
+          <div className="unlock-strip" style={{ borderColor: 'rgba(255,142,114,0.4)', background: 'rgba(255,142,114,0.12)' }}>
+            <div className="unlock-strip-copy" style={{ color: '#ffe5de' }}>
+              <strong style={{ color: '#ff8e72' }}>Evicted from the 1%:</strong> Your
+              edited stats dropped outside the Top 1% of {country.name}.
+            </div>
+            <a
+              href="#all"
+              className="unlock-link-btn"
+              style={{ background: '#ff8e72', color: '#211215' }}
+              onClick={(e) => {
+                e.preventDefault();
+                onExitInsideMode();
+              }}
+            >
+              Back to all adults
+            </a>
+          </div>
+        )}
+
         <div className="card-footer">
           <span className="tabular">
-            {evalData.isOnePercent ? (
+            {insideMode ? (
+              !evalData.isOnePercent ? (
+                <>
+                  Need{' '}
+                  <strong style={{ color: '#ff8e72' }}>
+                    {reqTop1Display ?? 'higher stats'}
+                  </strong>{' '}
+                  just to re-enter the {country.name} Top 1%.
+                </>
+              ) : insideEval.isTopOneOfOne ? (
+                <>
+                  <strong style={{ color: '#d4fb8c' }}>Top 0.01% secured.</strong> You
+                  outrank {(100 - insideEval.compositeInsideTopPct).toFixed(2)}% of{' '}
+                  {country.name} Top 1%ers.
+                </>
+              ) : reqTop001Display ? (
+                <>
+                  To reach the <strong>Top 1% of the 1% (0.01%)</strong> at your height
+                  &amp; BMI, you need{' '}
+                  <strong style={{ color: '#f5d37a' }}>{reqTop001Display}</strong>.
+                </>
+              ) : (
+                <>
+                  Cracking the Top 0.01% requires improving height/BMI leverage or
+                  relocating.
+                </>
+              )
+            ) : evalData.isOnePercent ? (
               <>
                 <strong style={{ color: '#d4fb8c' }}>Top 1% secured.</strong> You rank
                 ahead of {(100 - evalData.compositeTopPct).toFixed(2)}% of correlated{' '}
@@ -392,9 +594,16 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
           <div className="card-title">
             <BanknoteIcon />
             <span>Income</span>
+            {insideMode && <span className="cohort-tag">Inside 1%</span>}
           </div>
           <span style={{ fontSize: 13, color: '#9ec0b0', fontWeight: 560 }}>
-            {evalData.incomeNatTopPct <= 1
+            {insideMode
+              ? `Top 1% of 1% starts at ${formatMoney(
+                  usdMonthlyToDisplayAmount(insideEval.incomeTop001UsdMo, profile, country),
+                  currSym,
+                  profile.incomePeriod
+                )}`
+              : evalData.incomeNatTopPct <= 1
               ? 'Top 1% income cleared'
               : `Top 1% starts at ${formatMoney(
                   usdMonthlyToDisplayAmount(evalData.incomeTop1UsdMo, profile, country),
@@ -409,11 +618,19 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
             <p className="metric">{incNatLabel.full}</p>
             <div className="metric-sub">
               <FlagIcon code={country.code} name={country.name} />
-              <span>of adults in {country.name}</span>
+              <span>
+                {insideMode
+                  ? `of Top 1%ers in ${country.name}`
+                  : `of adults in ${country.name}`}
+              </span>
             </div>
             <BillsSlider
-              percentile01={evalData.incomeNatPct}
-              ariaLabel="National income percentile"
+              percentile01={activeIncomeNatPct}
+              ariaLabel={
+                insideMode
+                  ? 'National income percentile inside Top 1%'
+                  : 'National income percentile'
+              }
               onSlidePercentile={handleSlideNationalIncome}
             />
           </div>
@@ -422,7 +639,7 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
             <p className="metric">{incWorldLabel.full}</p>
             <div className="metric-sub">
               <GlobeIcon />
-              <span>Worldwide</span>
+              <span>{insideMode ? 'Worldwide 1%' : 'Worldwide'}</span>
               <select
                 aria-label="Worldwide income comparison mode"
                 className="preset-select"
@@ -436,8 +653,12 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
               </select>
             </div>
             <BillsSlider
-              percentile01={evalData.incomeWorldPct}
-              ariaLabel="Worldwide income percentile"
+              percentile01={activeIncomeWorldPct}
+              ariaLabel={
+                insideMode
+                  ? 'Worldwide income percentile inside Top 1%'
+                  : 'Worldwide income percentile'
+              }
               onSlidePercentile={handleSlideWorldIncome}
             />
           </div>
@@ -445,12 +666,14 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
 
         <div className="card-footer">
           <span className="tabular">
-            <span className="highlight-num">{ageMult.toFixed(1)}×</span> the median pay
-            of{' '}
+            <span className="highlight-num">{refMult.toFixed(1)}×</span> the median{' '}
+            {insideMode ? 'income of ' : 'pay of '}
             <span className="highlight-num">
-              {formatMoney(ageMedianDisp, currSym, profile.incomePeriod)}
+              {formatMoney(refMedianDisp, currSym, profile.incomePeriod)}
             </span>{' '}
-            for {sexWord} aged {evalData.incomeAgeBandLabel}
+            {insideMode
+              ? `among ${country.name} Top 1%ers`
+              : `for ${sexWord} aged ${evalData.incomeAgeBandLabel}`}
           </span>
           <button
             type="button"
@@ -469,6 +692,7 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
             <div className="card-title">
               <RulerIcon />
               <span>Height</span>
+              {insideMode && <span className="cohort-tag">Inside 1%</span>}
             </div>
           </div>
 
@@ -476,21 +700,23 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
           <div className="metric-sub">
             <FlagIcon code={country.code} name={country.name} />
             <span>
-              of {sexWord} in {country.name}
+              {insideMode
+                ? `of Top 1% ${sexWord} in ${country.name}`
+                : `of ${sexWord} in ${country.name}`}
             </span>
           </div>
 
           <div className="ruler-bar" aria-hidden="true">
             <div
               className="ruler-fill"
-              style={{ width: `${Math.min(100, Math.max(2, evalData.heightNatPct * 100))}%` }}
+              style={{ width: `${Math.min(100, Math.max(2, activeHeightNatPct * 100))}%` }}
             />
             <div className="ruler-ticks" />
           </div>
 
           <div className="world-row">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <GlobeIcon /> Worldwide
+              <GlobeIcon /> {insideMode ? 'Worldwide 1%' : 'Worldwide'}
             </span>
             <strong>{htWorldLabel.full}</strong>
           </div>
@@ -498,9 +724,10 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
 
         <div className="card-footer">
           <span>
-            <span className="accent-strong">{heightDiffText}</span> the average of{' '}
+            <span className="accent-strong">{heightDiffText}</span> the{' '}
+            {insideMode ? 'Top 1% avg of ' : 'average of '}
             <span className="accent-strong">
-              {formatHeight(evalData.heightCohortMeanCm, profile.heightUnit)}
+              {formatHeight(refHeightMeanCm, profile.heightUnit)}
             </span>
           </span>
           <button
@@ -520,6 +747,7 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
             <div className="card-title">
               <WeightIcon />
               <span>Weight</span>
+              {insideMode && <span className="cohort-tag">Inside 1%</span>}
             </div>
           </div>
 
@@ -527,15 +755,17 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
           <div className="metric-sub">
             <FlagIcon code={country.code} name={country.name} />
             <span>
-              of {sexWord} in {country.name} by BMI
+              {insideMode
+                ? `of Top 1% ${sexWord} in ${country.name} by BMI`
+                : `of ${sexWord} in ${country.name} by BMI`}
             </span>
           </div>
 
-          <BarbellViz bmiCdf={evalData.bmiNatCdf} />
+          <BarbellViz bmiCdf={activeBmiNatCdf} />
 
           <div className="world-row">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <GlobeIcon /> Worldwide
+              <GlobeIcon /> {insideMode ? 'Worldwide 1%' : 'Worldwide'}
             </span>
             <strong>{bmiWorldDisplay}</strong>
           </div>
@@ -547,9 +777,10 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
               BMI {evalData.bmi.toFixed(1)} · {evalData.bmiCategory}
             </span>
             <span style={{ fontSize: 13 }} className="tabular">
-              Physique rank:{' '}
-              <strong>Top {formatCompactPercent(evalData.physiqueNatTopPct)}</strong> ·
-              Est. median {evalData.bmiNatMedian.toFixed(1)}
+              {insideMode ? 'Physique inside 1%: ' : 'Physique rank: '}
+              <strong>Top {formatCompactPercent(activePhysiqueTopPct)}</strong> ·{' '}
+              {insideMode ? '1% est. median ' : 'Est. median '}
+              {(insideMode ? insideEval.bmiInsideMedian : evalData.bmiNatMedian).toFixed(1)}
             </span>
           </div>
           <button
@@ -568,37 +799,28 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
           <div className="card-title">
             <HeartIcon />
             <span>Relationships</span>
+            {insideMode && <span className="cohort-tag">Inside 1%</span>}
           </div>
         </div>
 
         <div className="card-split card-split-divider">
           <div>
-            <p className="metric">
-              {(evalData.relationship.sameStatusShare * 100).toFixed(1)}%
-            </p>
+            <p className="metric">{(relShare * 100).toFixed(1)}%</p>
             <div className="metric-sub">
-              <span>{evalData.relationship.statusLabel}</span>
+              <span>
+                {insideMode
+                  ? `of Top 1% peers ${evalData.relationship.statusLabel}`
+                  : evalData.relationship.statusLabel}
+              </span>
             </div>
-            <HeartsRow share01={evalData.relationship.sameStatusShare} />
+            <HeartsRow share01={relShare} />
           </div>
 
           <div className="rel-legend">
             {[
-              {
-                key: 'never',
-                label: 'Never married',
-                val: evalData.relationship.bracket.never,
-              },
-              {
-                key: 'now',
-                label: 'Married',
-                val: evalData.relationship.bracket.married,
-              },
-              {
-                key: 'before',
-                label: 'Previously married',
-                val: evalData.relationship.bracket.previously,
-              },
+              { key: 'never', label: 'Never married', val: relNever },
+              { key: 'now', label: 'Married', val: relMarried },
+              { key: 'before', label: 'Previously married', val: relPrev },
             ].map((row) => {
               const active = profile.marriage === row.key;
               return (
@@ -623,12 +845,19 @@ export const ResultCards: React.FC<ResultCardsProps> = ({
 
         <div className="card-footer">
           <span>
-            Yours is the{' '}
-            <span className="accent-strong">
-              {evalData.relationship.mostCommonLabel}
-            </span>{' '}
-            status for {sexWord} aged {evalData.relationship.bracket.label} in{' '}
-            {country.name}.
+            {insideMode ? 'Among Top 1% ' : 'Yours is the '}
+            {insideMode ? (
+              <>
+                {sexWord} aged {evalData.relationship.bracket.label} in {country.name},
+                yours is the <span className="accent-strong">{relMostCommon}</span>{' '}
+                status.
+              </>
+            ) : (
+              <>
+                <span className="accent-strong">{relMostCommon}</span> status for{' '}
+                {sexWord} aged {evalData.relationship.bracket.label} in {country.name}.
+              </>
+            )}
           </span>
           <button
             type="button"
