@@ -7,6 +7,7 @@ export type Sex = 'm' | 'f';
 export type Period = 'monthly' | 'yearly';
 export type RelationChoice = 'never' | 'before' | 'now';
 export type WorldIncomeMode = 'ppp' | 'nominal';
+export type IncomePeerMode = 'all' | 'age';
 export type WeightPresetId = 'realistic' | 'hardcore' | 'equal';
 
 export interface UserProfile {
@@ -24,6 +25,7 @@ export interface UserProfile {
   marriage: RelationChoice;
   livingTogether: RelationChoice;
   worldMode: WorldIncomeMode;
+  incomePeerMode: IncomePeerMode;
   weightPreset: WeightPresetId;
 }
 
@@ -713,6 +715,8 @@ export interface FullEvaluation {
   incomeAgeBands: { label: string; usdMo: number; isUser: boolean }[];
   incomeTop1UsdMo: number;
   incomeGapToTop1UsdMo: number;
+  activeIncomeKnotsUsdMo: [number, number, number, number, number, number, number];
+  activeWorldIncomeKnotsUsdMo: [number, number, number, number, number, number, number];
 
   heightCohortMeanCm: number;
   heightNatPct: number;
@@ -852,34 +856,44 @@ export function evaluateProfileForCountry(
   // Price-adjusted USD equivalent at US prices
   const incomePppUsdMonthly = incomeUsdMonthly / Math.max(0.18, country.currency.priceLevel);
 
-  // 1. Income marginals
-  const incomeNatPct = incomeToPercentile(
-    incomeUsdMonthly,
-    country.incomeUsdMo,
-    country.paretoAlpha
-  );
-  const worldKnots =
+  // 1. Income marginals (All Adults vs Age-Peer cohort)
+  const ageWage = ageWageMultiplier(profile.age, profile.sex);
+  const peerMult = profile.incomePeerMode === 'age' ? ageWage.mult : 1.0;
+
+  const activeIncomeKnotsUsdMo = country.incomeUsdMo.map((v) =>
+    Math.max(1, v * peerMult)
+  ) as [number, number, number, number, number, number, number];
+
+  const baseWorldKnots =
     profile.worldMode === 'ppp'
       ? WORLD_BENCHMARK.incomePppUsdMo
       : WORLD_BENCHMARK.incomeNominalUsdMo;
+  const activeWorldIncomeKnotsUsdMo = baseWorldKnots.map((v) =>
+    Math.max(1, v * peerMult)
+  ) as [number, number, number, number, number, number, number];
+
+  const incomeNatPct = incomeToPercentile(
+    incomeUsdMonthly,
+    activeIncomeKnotsUsdMo,
+    country.paretoAlpha
+  );
   const worldInputUsd =
     profile.worldMode === 'ppp' ? incomePppUsdMonthly : incomeUsdMonthly;
   const incomeWorldPct = incomeToPercentile(
     worldInputUsd,
-    worldKnots,
+    activeWorldIncomeKnotsUsdMo,
     WORLD_BENCHMARK.paretoAlpha
   );
 
   const incomeNatZ = normalInvCdf(incomeNatPct);
   const incomeWorldZ = normalInvCdf(incomeWorldPct);
-  const ageWage = ageWageMultiplier(profile.age, profile.sex);
   const incomeAgeMedianUsdMo = country.incomeUsdMo[2] * ageWage.mult;
   const incomeAgeBands = ageWage.bands.map((b) => ({
     label: b.label,
     usdMo: country.incomeUsdMo[2] * b.mult,
     isUser: b.isUser,
   }));
-  const incomeTop1UsdMo = country.incomeUsdMo[6];
+  const incomeTop1UsdMo = activeIncomeKnotsUsdMo[6];
 
   // 2. Height marginals
   const heightCohortMeanCm = getCohortHeightMean(country, profile.sex, profile.age);
@@ -971,7 +985,7 @@ export function evaluateProfileForCountry(
   if (reqZInc <= 4.75) {
     requiredIncomeForTop1UsdMo = percentileToIncome(
       normalCdf(reqZInc),
-      country.incomeUsdMo,
+      activeIncomeKnotsUsdMo,
       country.paretoAlpha
     );
   }
@@ -1022,6 +1036,8 @@ export function evaluateProfileForCountry(
     incomeAgeBands,
     incomeTop1UsdMo,
     incomeGapToTop1UsdMo: Math.max(0, incomeTop1UsdMo - incomeUsdMonthly),
+    activeIncomeKnotsUsdMo,
+    activeWorldIncomeKnotsUsdMo,
 
     heightCohortMeanCm,
     heightNatPct: htNat.percentile,
@@ -1354,7 +1370,7 @@ export function evaluateInsideOnePercent(
   if (reqZInc001 <= 5.2) {
     requiredIncomeForTop001UsdMo = percentileToIncome(
       normalCdf(reqZInc001),
-      country.incomeUsdMo,
+      evalData.activeIncomeKnotsUsdMo,
       country.paretoAlpha
     );
   }
@@ -1377,21 +1393,21 @@ export function evaluateInsideOnePercent(
   const incomeWorldInsidePct =
     1 - conditionalUpperProbGivenTop1(evalData.incomeWorldZ, worldTraitCorrs[0]);
 
-  const worldKnots =
-    profile.worldMode === 'ppp'
-      ? WORLD_BENCHMARK.incomePppUsdMo
-      : WORLD_BENCHMARK.incomeNominalUsdMo;
-
   const tierProbs = [0.5, 0.75, 0.9, 0.95, 0.99] as const;
   const incomeNatInsideKnotsUsdMo = tierProbs.map((p) =>
-    insidePercentileToIncomeUsdMo(p, traitCorrs[0], country.incomeUsdMo, country.paretoAlpha)
+    insidePercentileToIncomeUsdMo(
+      p,
+      traitCorrs[0],
+      evalData.activeIncomeKnotsUsdMo,
+      country.paretoAlpha
+    )
   ) as [number, number, number, number, number];
 
   const incomeWorldInsideKnotsUsdMo = tierProbs.map((p) =>
     insidePercentileToIncomeUsdMo(
       p,
       worldTraitCorrs[0],
-      worldKnots,
+      evalData.activeWorldIncomeKnotsUsdMo,
       WORLD_BENCHMARK.paretoAlpha
     )
   ) as [number, number, number, number, number];
@@ -1443,7 +1459,6 @@ export function evaluateInsideOnePercent(
   // 6. Conditional Relationships inside the 1% (exponential tilt via ρ_rel,c * λ)
   const b = evalData.relationship.bracket;
   const relShift = Math.max(0, traitCorrs[3] * INV_MILLS_TOP_1);
-  // Tilt weights toward married/partnered proportionally to relationship correlation with 1%
   const wNever = b.never * Math.exp(-0.55 * relShift);
   const wMarried = b.married * Math.exp(0.75 * relShift);
   const wPrev = b.previously * Math.exp(-0.1 * relShift);
@@ -1505,4 +1520,330 @@ export function evaluateInsideOnePercent(
     relInsideMostCommon: topRelKey === profile.marriage ? 'most common' : 'less common',
   };
 }
+
+// ---------------------------------------------------------------------------
+// Dynamic 1% Archetype Diagnosis, Dollar-Value-of-Lean Lever & Meme Presets
+// ---------------------------------------------------------------------------
+
+export interface ArchetypeResult {
+  title: string;
+  roast: string;
+}
+
+export function getArchetype(
+  evalData: FullEvaluation,
+  insideEval: InsideOnePercentEvaluation,
+  insideMode: boolean
+): ArchetypeResult {
+  const { incomeNatZ, heightNatZ, physiqueNatZ, bmi, compositeTopPct, isOnePercent } =
+    evalData;
+
+  if (insideMode) {
+    if (!isOnePercent) {
+      return {
+        title: 'Revoked VIP Pass',
+        roast: 'Bounced from the 1% lounge back to general boarding.',
+      };
+    }
+    if (insideEval.isTopOneOfOne) {
+      return {
+        title: 'Davos Final Boss',
+        roast: 'Top 0.01%. Everyone else is just statistical background noise.',
+      };
+    }
+    if (incomeNatZ >= 2.3 && physiqueNatZ < 0.25) {
+      return {
+        title: 'Hedge Fund Bulk',
+        roast: 'Elite wire transfers carrying questionable cardio.',
+      };
+    }
+    if (incomeNatZ >= 2.3 && heightNatZ < -0.2) {
+      return {
+        title: 'Pocket-Sized Oligarch',
+        roast: 'Gravity lost. Net worth won.',
+      };
+    }
+    if (insideEval.compositeInsideTopPct > 55) {
+      return {
+        title: 'Velvet Rope Technicality',
+        roast: 'You got past the door. The other 1%ers still assume you are staff.',
+      };
+    }
+    return {
+      title: 'Certified 1%er',
+      roast: 'Beat 99% of your country — now fighting for oxygen in the 0.01%.',
+    };
+  }
+
+  if (isOnePercent) {
+    if (insideEval.isTopOneOfOne) {
+      return {
+        title: 'Davos Final Boss',
+        roast: 'Not just Top 1% — Top 0.01%. You broke the calculator.',
+      };
+    }
+    if (incomeNatZ >= 2.0 && heightNatZ < -0.3) {
+      return {
+        title: 'Pocket-Sized Oligarch',
+        roast: 'Out-earning the vertical deficit straight into the 1%.',
+      };
+    }
+    if (incomeNatZ >= 2.0 && bmi >= 27.5) {
+      return {
+        title: 'Well-Fed Oligarch',
+        roast: 'Cleared the 1% on pure cashflow. Cardio optional.',
+      };
+    }
+    return {
+      title: 'Certified 1%er',
+      roast: 'Statistically verified top 1%. Unlock Inside the 1% to suffer again.',
+    };
+  }
+
+  // Outside Top 1% archetypes
+  if (evalData.incomeNatTopPct <= 8 && heightNatZ < -0.55) {
+    return {
+      title: 'Pocket-Sized Tycoon',
+      roast: 'High-income bracket doing heroic heavy lifting for your height.',
+    };
+  }
+  if (evalData.incomeNatTopPct <= 12 && bmi >= 28) {
+    return {
+      title: 'Well-Fed Bourgeoisie',
+      roast: 'Rich enough to buy a treadmill, choosing not to.',
+    };
+  }
+  if (heightNatZ >= 0.85 && physiqueNatZ >= 0.65 && evalData.incomeNatPct < 0.58) {
+    return {
+      title: 'Wasted Genetics',
+      roast: 'Elite hardware running on an entry-level salary.',
+    };
+  }
+  if (heightNatZ >= 1.2 && evalData.incomeNatPct < 0.5) {
+    return {
+      title: 'Tall & Broke',
+      roast: 'Great panoramic view of the 1% from the cheap seats.',
+    };
+  }
+  if (physiqueNatZ >= 0.9 && evalData.incomeNatPct < 0.65) {
+    return {
+      title: 'Shredded Civilian',
+      roast: 'Top-tier physique, bottom-tier direct deposit.',
+    };
+  }
+  if (compositeTopPct <= 5.0) {
+    return {
+      title: 'Dangerously Okay',
+      roast: 'Ahead of 95%+ of peers — still locked outside the 1% velvet rope.',
+    };
+  }
+  if (compositeTopPct <= 25.0) {
+    return {
+      title: 'Upper-Mid Civilian',
+      roast: 'Impressive at brunch, invisible to the 1%.',
+    };
+  }
+  if (bmi >= 30 && evalData.incomeNatPct < 0.45) {
+    return {
+      title: 'Hard Mode Spawn',
+      roast: 'The math handed out zero freebies. Time to optimize or relocate.',
+    };
+  }
+  if (compositeTopPct <= 60.0) {
+    return {
+      title: 'Statistically Mid',
+      roast: 'You are doing okay — which means the 1% is completely over.',
+    };
+  }
+  return {
+    title: 'Certified Civilian',
+    roast: 'Firmly in the 99%. Start checking flights in the table below.',
+  };
+}
+
+export interface OptimizationLevers {
+  carry: { label: string; z: number; contrib: number };
+  bottleneck: { label: string; z: number; contrib: number };
+  optimalBmi: number;
+  alreadyMaxedPhysique: boolean;
+  /** Exact monthly USD saved on required Top 1% income if you hit optimal athletic BMI */
+  leanSavingsUsdMo: number | null;
+  leanSavingsPct: number | null;
+  weightDeltaKg: number;
+}
+
+export function computeOptimizationLevers(
+  profile: UserProfile,
+  evalData: FullEvaluation
+): OptimizationLevers {
+  const w = evalData.weights.weights;
+  const traits = [
+    { label: 'Income', z: evalData.incomeNatZ, contrib: w[0] * evalData.incomeNatZ, w: w[0] },
+    { label: 'Height', z: evalData.heightNatZ, contrib: w[1] * evalData.heightNatZ, w: w[1] },
+    { label: 'Physique', z: evalData.physiqueNatZ, contrib: w[2] * evalData.physiqueNatZ, w: w[2] },
+    {
+      label: 'Status',
+      z: evalData.relationship.z,
+      contrib: w[3] * evalData.relationship.z,
+      w: w[3],
+    },
+  ].filter((t) => t.w > 0);
+
+  const sorted = [...traits].sort((a, b) => b.contrib - a.contrib);
+  const carry = sorted[0];
+  const bottleneck = sorted[sorted.length - 1];
+
+  const optimalBmi = profile.sex === 'm' ? 22.4 : 21.0;
+  const heightM = Math.max(1.0, profile.heightCm / 100);
+  const targetWeightKg = optimalBmi * heightM * heightM;
+  const weightDeltaKg = targetWeightKg - profile.weightKg;
+
+  const alreadyMaxedPhysique =
+    Math.abs(evalData.bmi - optimalBmi) <= 1.2 || evalData.physiqueNatPct >= 0.88;
+
+  let leanSavingsUsdMo: number | null = null;
+  let leanSavingsPct: number | null = null;
+
+  if (
+    !alreadyMaxedPhysique &&
+    !evalData.isOnePercent &&
+    evalData.requiredIncomeForTop1UsdMo !== null &&
+    w[0] > 0 &&
+    w[2] > 0
+  ) {
+    const popBmiMean =
+      profile.sex === 'm' ? evalData.country.bmiMean.m : evalData.country.bmiMean.f;
+    const popBmiSd =
+      profile.sex === 'm' ? evalData.country.bmiMean.sdM : evalData.country.bmiMean.sdF;
+    const optPhys = bmiToPhysiquePercentile(optimalBmi, popBmiMean, popBmiSd, profile.sex);
+
+    const optNonIncome =
+      w[1] * evalData.heightNatZ + w[2] * optPhys.z + w[3] * evalData.relationship.z;
+    const reqZIncOpt = (Z_TOP_1 * evalData.sigmaCorrelated - optNonIncome) / w[0];
+    if (reqZIncOpt <= 4.75) {
+      const reqUsdOpt = percentileToIncome(
+        normalCdf(reqZIncOpt),
+        evalData.activeIncomeKnotsUsdMo,
+        evalData.country.paretoAlpha
+      );
+      const diff = evalData.requiredIncomeForTop1UsdMo - reqUsdOpt;
+      if (diff >= 100) {
+        leanSavingsUsdMo = diff;
+        leanSavingsPct = Math.round(
+          (diff / Math.max(1, evalData.requiredIncomeForTop1UsdMo)) * 100
+        );
+      }
+    }
+  }
+
+  return {
+    carry: { label: carry.label, z: carry.z, contrib: carry.contrib },
+    bottleneck: { label: bottleneck.label, z: bottleneck.z, contrib: bottleneck.contrib },
+    optimalBmi,
+    alreadyMaxedPhysique,
+    leanSavingsUsdMo,
+    leanSavingsPct,
+    weightDeltaKg,
+  };
+}
+
+export interface BenchmarkPreset {
+  id: string;
+  label: string;
+  profile: Partial<UserProfile>;
+}
+
+export const BENCHMARK_PRESETS: BenchmarkPreset[] = [
+  {
+    id: 'avg_us',
+    label: 'Average US Guy (30yo · $55k · 5′9.7″ · 200 lb)',
+    profile: {
+      countryCode: 'US',
+      age: 30,
+      sex: 'm',
+      incomeAmount: 55000,
+      incomePeriod: 'yearly',
+      incomeCurrency: 'USD',
+      heightCm: 177.1,
+      heightUnit: 'ft',
+      weightKg: 90.7,
+      weightUnit: 'lb',
+      marriage: 'never',
+      livingTogether: 'never',
+    },
+  },
+  {
+    id: 'sf_staff',
+    label: 'SF Staff Engineer (31yo · $320k · 5′10″ · 178 lb)',
+    profile: {
+      countryCode: 'US',
+      age: 31,
+      sex: 'm',
+      incomeAmount: 320000,
+      incomePeriod: 'yearly',
+      incomeCurrency: 'USD',
+      heightCm: 177.8,
+      heightUnit: 'ft',
+      weightKg: 80.7,
+      weightUnit: 'lb',
+      marriage: 'never',
+      livingTogether: 'now',
+    },
+  },
+  {
+    id: 'broke_model',
+    label: '6′4″ Broke Model (25yo · $1.8k/mo · 6′4″ · 185 lb)',
+    profile: {
+      countryCode: 'US',
+      age: 25,
+      sex: 'm',
+      incomeAmount: 1800,
+      incomePeriod: 'monthly',
+      incomeCurrency: 'USD',
+      heightCm: 193.0,
+      heightUnit: 'ft',
+      weightKg: 83.9,
+      weightUnit: 'lb',
+      marriage: 'never',
+      livingTogether: 'never',
+    },
+  },
+  {
+    id: 'swiss_banker',
+    label: 'Zurich Banker (36yo · CHF 380k · 184 cm · 78 kg)',
+    profile: {
+      countryCode: 'CH',
+      age: 36,
+      sex: 'm',
+      incomeAmount: 380000,
+      incomePeriod: 'yearly',
+      incomeCurrency: 'CHF',
+      heightCm: 184,
+      heightUnit: 'cm',
+      weightKg: 78,
+      weightUnit: 'kg',
+      marriage: 'now',
+      livingTogether: 'now',
+    },
+  },
+  {
+    id: 'davos_boss',
+    label: 'Davos Final Boss (38yo · $2.4M/yr · 6′3″ · 180 lb)',
+    profile: {
+      countryCode: 'US',
+      age: 38,
+      sex: 'm',
+      incomeAmount: 2400000,
+      incomePeriod: 'yearly',
+      incomeCurrency: 'USD',
+      heightCm: 190.5,
+      heightUnit: 'ft',
+      weightKg: 81.6,
+      weightUnit: 'lb',
+      marriage: 'now',
+      livingTogether: 'now',
+    },
+  },
+];
+
 

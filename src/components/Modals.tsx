@@ -319,11 +319,6 @@ export const Modals: React.FC<ModalsProps> = ({
   }
 
   if (modal === 'income') {
-    const worldKnots =
-      profile.worldMode === 'ppp'
-        ? WORLD_BENCHMARK.incomePppUsdMo
-        : WORLD_BENCHMARK.incomeNominalUsdMo;
-
     const tiers = [
       { label: insideMode ? 'Median of 1%' : 'Median', idx: 2, insideIdx: 0 },
       { label: insideMode ? 'Top 25% of 1%' : 'Top 25%', idx: 3, insideIdx: 1 },
@@ -334,7 +329,7 @@ export const Modals: React.FC<ModalsProps> = ({
 
     const targetUsdMo = insideMode
       ? insideEval.incomeTop001UsdMo
-      : country.incomeUsdMo[6];
+      : evalData.activeIncomeKnotsUsdMo[6];
     const targetGapUsdMo = Math.max(0, targetUsdMo - evalData.incomeUsdMonthly);
     const targetDisplay = usdMonthlyToDisplayAmount(targetUsdMo, profile, country);
     const gapDisplay = usdMonthlyToDisplayAmount(targetGapUsdMo, profile, country);
@@ -342,7 +337,13 @@ export const Modals: React.FC<ModalsProps> = ({
 
     return (
       <ModalFrame
-        title={insideMode ? 'Income details · Inside the 1%' : 'Income details'}
+        title={
+          insideMode
+            ? 'Income details · Inside the 1%'
+            : profile.incomePeerMode === 'age'
+            ? `Income details · Age ${evalData.incomeAgeBandLabel}`
+            : 'Income details'
+        }
         onClose={onClose}
       >
         <div className="field-head" style={{ marginBottom: 14 }}>
@@ -371,6 +372,8 @@ export const Modals: React.FC<ModalsProps> = ({
           <span>
             {insideMode
               ? `Top 1% of 1% (0.01%) income in ${country.name}`
+              : profile.incomePeerMode === 'age'
+              ? `Top 1% income (age ${evalData.incomeAgeBandLabel}) in ${country.name}`
               : `Top 1% income in ${country.name}`}
           </span>
           <span className="tabular">
@@ -396,10 +399,10 @@ export const Modals: React.FC<ModalsProps> = ({
             {tiers.map((t) => {
               const cUsd = insideMode
                 ? insideEval.incomeNatInsideKnotsUsdMo[t.insideIdx]
-                : country.incomeUsdMo[t.idx];
+                : evalData.activeIncomeKnotsUsdMo[t.idx];
               const wRaw = insideMode
                 ? insideEval.incomeWorldInsideKnotsUsdMo[t.insideIdx]
-                : worldKnots[t.idx];
+                : evalData.activeWorldIncomeKnotsUsdMo[t.idx];
               const wUsd =
                 profile.worldMode === 'ppp'
                   ? wRaw * country.currency.priceLevel

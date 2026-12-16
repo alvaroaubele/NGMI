@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { COUNTRIES, type CountryData } from '../data/countries';
 import {
+  BENCHMARK_PRESETS,
   cmToFtIn,
   formatHeight,
   type Period,
@@ -25,6 +26,7 @@ interface ProfileSidebarProps {
   onReset: () => void;
   onRandom: () => void;
   onSimulateOnePercent: () => void;
+  onApplyPreset: (presetProfile: Partial<UserProfile>) => void;
 }
 
 type DraftField = 'age' | 'income' | 'ft' | 'in' | 'cm' | 'weight';
@@ -52,6 +54,7 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
   onReset,
   onRandom,
   onSimulateOnePercent,
+  onApplyPreset,
 }) => {
   const [countryOpen, setCountryOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState('');
@@ -647,6 +650,29 @@ export const ProfileSidebar: React.FC<ProfileSidebarProps> = ({
             <SparkIcon />
             Simulate a real Top 1%er
           </button>
+
+          <select
+            aria-label="Load a benchmark preset"
+            id="select-benchmark-preset"
+            className="preset-picker"
+            value=""
+            onChange={(e) => {
+              const found = BENCHMARK_PRESETS.find((p) => p.id === e.target.value);
+              if (found) {
+                setFocusedField(null);
+                onApplyPreset(found.profile);
+              }
+            }}
+          >
+            <option value="" disabled>
+              Load a benchmark profile...
+            </option>
+            {BENCHMARK_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="privacy-foot">

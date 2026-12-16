@@ -1,20 +1,27 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type ArchetypeResult,
   formatCompactPercent,
   formatHeight,
   formatMoney,
   formatTopOrBottom,
   type FullEvaluation,
   type InsideOnePercentEvaluation,
+  type OptimizationLevers,
+  usdMonthlyToDisplayAmount,
   type UserProfile,
 } from '../math/statistics';
-import { CloseIcon, DownloadIcon } from './Icons';
+import { CheckIcon, CloseIcon, CopyIcon, DownloadIcon, XLogoIcon } from './Icons';
+import type { GeoPassportSummary } from './ResultCards';
 
 interface ShareModalProps {
   open: boolean;
   profile: UserProfile;
   evalData: FullEvaluation;
   insideEval: InsideOnePercentEvaluation;
+  archetype: ArchetypeResult;
+  levers: OptimizationLevers;
+  geoSummary: GeoPassportSummary;
   insideMode: boolean;
   onClose: () => void;
 }
@@ -41,6 +48,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   profile,
   evalData,
   insideEval,
+  archetype,
+  levers,
+  geoSummary,
   insideMode,
   onClose,
 }) => {
@@ -50,7 +60,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [includeHeight, setIncludeHeight] = useState(true);
   const [includeWeight, setIncludeWeight] = useState(true);
   const [includeRel, setIncludeRel] = useState(false);
+  const [includePassport, setIncludePassport] = useState(true);
   const [showAnswers, setShowAnswers] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -60,6 +72,42 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  const xCaption = useMemo(() => {
+    const { country } = evalData;
+    const currSym = profile.incomeCurrency === 'USD' ? '$' : country.currency.symbol;
+    const url = typeof window !== 'undefined' ? window.location.origin : '';
+
+    if (insideMode && evalData.isOnePercent) {
+      const insideStr =
+        insideEval.compositeInsideTopPct <= 50
+          ? `Top ${formatCompactPercent(insideEval.compositeInsideTopPct)}`
+          : `Bottom ${formatCompactPercent(100 - insideEval.compositeInsideTopPct)}`;
+      return `YNGMI put me inside the ${country.name} 1% — and ranked me ${insideStr} of 1%ers ("${archetype.title}"). ${
+        insideEval.isTopOneOfOne ? 'Top 0.01% cleared.' : 'Still over.'
+      }${url ? `\n\nCheck your 1% verdict: ${url}` : ''}`;
+    }
+
+    const rankStr =
+      evalData.compositeTopPct <= 50
+        ? `Top ${formatCompactPercent(evalData.compositeTopPct)}`
+        : `Bottom ${formatCompactPercent(100 - evalData.compositeTopPct)}`;
+
+    const extra =
+      !evalData.isOnePercent && levers.leanSavingsUsdMo !== null
+        ? ` Getting to BMI ${levers.optimalBmi} would cut my 1% income target by ${formatMoney(
+            usdMonthlyToDisplayAmount(levers.leanSavingsUsdMo, profile, country),
+            currSym,
+            profile.incomePeriod
+          )}.`
+        : geoSummary.top1Count > 0
+        ? ` Top 1% in ${geoSummary.top1Count}/${geoSummary.totalCountries} countries.`
+        : ` Top 1% in 0/${geoSummary.totalCountries} countries.`;
+
+    return `YNGMI diagnosed me as "${archetype.title}" — ${rankStr} in ${country.name} (${
+      evalData.isOnePercent ? "WE'RE SO BACK" : "IT'S OVER"
+    }).${extra}${url ? `\n\nCheck yours: ${url}` : ''}`;
+  }, [evalData, insideEval, archetype, levers, geoSummary, insideMode, profile]);
 
   useEffect(() => {
     if (!open || !canvasRef.current) return;
@@ -73,6 +121,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     if (includeHeight) blocks.push('height');
     if (includeWeight) blocks.push('weight');
     if (includeRel) blocks.push('rel');
+    if (includePassport) blocks.push('passport');
     if (blocks.length === 0) blocks.push('verdict');
 
     const W = 720;
@@ -81,11 +130,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     const headerH = 66;
     const footerH = 64;
     const blockH: Record<string, number> = {
-      verdict: 176,
+      verdict: 204,
       income: 152,
       height: 142,
       weight: 142,
       rel: 138,
+      passport: 92,
     };
     const gap = 16;
     const totalBlocksH =
@@ -206,21 +256,21 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             ? `Of Top 1% ${sexWord.toLowerCase()} nationwide`
             : `${sexWord} nationwide (copula)`,
           pad + 24,
-          y + 126
+          y + 124
         );
         ctx.fillText(
           insideMode ? 'Of Worldwide Top 1%' : 'Worldwide (copula)',
           pad + cardW / 2 + 12,
-          y + 126
+          y + 124
         );
 
-        ctx.fillStyle = 'rgba(255,255,255,0.72)';
-        ctx.font = '500 15px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(
-          insideMode ? insideEval.verdict.subline : evalData.verdict.subline,
-          pad + 24,
-          y + 156
-        );
+        // Archetype diagnosis bar inside canvas verdict block
+        roundRect(ctx, pad + 22, y + 142, cardW - 44, 44, 12);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fill();
+        ctx.fillStyle = acc;
+        ctx.font = '700 15px "DM Sans", system-ui, sans-serif';
+        ctx.fillText(`ARCHETYPE · ${archetype.title}`, pad + 36, y + 169);
       }
 
       if (b === 'income') {
@@ -230,7 +280,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         ctx.fillStyle = '#fbfff6';
         ctx.font = '600 18px "DM Sans", system-ui, sans-serif';
-        ctx.fillText(insideMode ? 'Income · Inside 1%' : 'Income', pad + 24, y + 34);
+        ctx.fillText(
+          insideMode
+            ? 'Income · Inside 1%'
+            : profile.incomePeerMode === 'age'
+            ? `Income · Age ${evalData.incomeAgeBandLabel}`
+            : 'Income',
+          pad + 24,
+          y + 34
+        );
 
         const incNat = insideMode
           ? insideEval.incomeNatInsidePct
@@ -368,6 +426,31 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         );
       }
 
+      if (b === 'passport') {
+        roundRect(ctx, pad, y, cardW, h, 20);
+        ctx.fillStyle = '#fffefa';
+        ctx.fill();
+        ctx.strokeStyle = '#dfdfd4';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#545e55';
+        ctx.font = '600 15px "DM Sans", system-ui, sans-serif';
+        ctx.fillText('GEO-ARBITRAGE PASSPORT', pad + 24, y + 32);
+
+        ctx.fillStyle = '#172c23';
+        ctx.font = '700 22px "DM Sans", system-ui, sans-serif';
+        const line =
+          geoSummary.top1Count > 0
+            ? `Top 1% in ${geoSummary.top1Count} of ${geoSummary.totalCountries} countries${
+                geoSummary.richestTop1Name
+                  ? ` · Richest: ${geoSummary.richestTop1Name}`
+                  : ''
+              }`
+            : `Top 1% in 0 of ${geoSummary.totalCountries} countries · Closest: ${geoSummary.bestCountryName}`;
+        ctx.fillText(line, pad + 24, y + 66);
+      }
+
       y += h + gap;
     });
 
@@ -416,12 +499,15 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     profile,
     evalData,
     insideEval,
+    archetype,
+    geoSummary,
     insideMode,
     includeVerdict,
     includeIncome,
     includeHeight,
     includeWeight,
     includeRel,
+    includePassport,
     showAnswers,
   ]);
 
@@ -437,6 +523,18 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     link.href = canvas.toDataURL('image/png');
     link.click();
   };
+
+  const handleCopyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(xCaption);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API may be blocked in insecure contexts; fail silently
+    }
+  };
+
+  const xIntentHref = `https://x.com/intent/tweet?text=${encodeURIComponent(xCaption)}`;
 
   return (
     <div
@@ -508,6 +606,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               />
               <span>Relationships</span>
             </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={includePassport}
+                onChange={(e) => setIncludePassport(e.target.checked)}
+              />
+              <span>Geo-Arbitrage Passport</span>
+            </label>
 
             <div className="share-divider" />
 
@@ -528,13 +634,36 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <button
               type="button"
               className="btn-primary"
-              style={{ marginTop: 14, width: '100%' }}
+              style={{ marginTop: 10, width: '100%' }}
               onClick={handleDownload}
               id="btn-save-png"
             >
               <DownloadIcon />
               Save PNG
             </button>
+
+            <div className="share-social-row">
+              <button
+                type="button"
+                className="btn-copy-caption"
+                id="btn-copy-x-caption"
+                onClick={handleCopyCaption}
+              >
+                {copied ? <CheckIcon /> : <CopyIcon />}
+                <span>{copied ? 'Copied!' : 'Copy X text'}</span>
+              </button>
+
+              <a
+                href={xIntentHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-x-post"
+                id="link-post-on-x"
+              >
+                <XLogoIcon />
+                <span>Post on X</span>
+              </a>
+            </div>
           </div>
         </div>
       </div>

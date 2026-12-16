@@ -2214,3 +2214,240 @@ button {
   border: 1px solid rgba(245, 211, 122, 0.4);
 }
 
+/* ---------------- Tier 1 & 2 Viral Polish Components ---------------- */
+
+.topbar-inside-link.locked {
+  background: #eeede4;
+  color: #555f56;
+  border: 1px dashed #c5c7bb;
+  cursor: pointer;
+}
+
+.topbar-inside-link.locked:hover {
+  background: #e6e5da;
+  color: var(--ink);
+  transform: none;
+  box-shadow: none;
+}
+
+.archetype-strip {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.archetype-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.archetype-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 760;
+  color: #ffffff;
+}
+
+.archetype-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(255, 142, 114, 0.2);
+  color: #ffb29e;
+}
+
+.card-verdict.victory .archetype-tag {
+  background: rgba(212, 251, 140, 0.2);
+  color: #d4fb8c;
+}
+
+.card-verdict.inside-mode .archetype-tag {
+  background: rgba(245, 211, 122, 0.2);
+  color: #f5d37a;
+}
+
+.archetype-roast {
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.8);
+  line-height: 1.38;
+}
+
+.lever-meta {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.lever-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lever-pill strong {
+  color: #ffffff;
+  font-weight: 720;
+}
+
+.lever-savings {
+  color: #d4fb8c;
+  font-weight: 680;
+}
+
+.locked-teaser-strip {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.76);
+  flex-wrap: wrap;
+}
+
+.locked-teaser-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.locked-preview-btn {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 680;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.locked-preview-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Dark-surface compact peer switch inside Income card */
+.dark-switch {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.dark-switch button {
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: #b7d2c4;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.dark-switch button.active {
+  background: #d4fb8c;
+  color: #133529;
+  font-weight: 740;
+}
+
+/* Sidebar Benchmark Preset Picker */
+.preset-picker {
+  width: 100%;
+  height: 40px;
+  background: #ffffff;
+  border: 1px solid #d5d8cf;
+  border-radius: 11px;
+  padding: 0 32px 0 11px;
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--ink);
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%23545e55' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  outline: none;
+  cursor: pointer;
+}
+
+.preset-picker:focus {
+  border-color: #448660;
+  box-shadow: 0 0 0 3px rgba(50, 113, 73, 0.12);
+}
+
+/* Share Modal X / Social buttons */
+.share-social-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-top: 4px;
+}
+
+.btn-x-post {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-decoration: none;
+  background: #0f1419;
+  color: #ffffff;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  font-weight: 680;
+  transition: background 0.15s ease;
+}
+
+.btn-x-post:hover {
+  background: #272c30;
+}
+
+.btn-copy-caption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: #ffffff;
+  color: var(--ink);
+  border: 1px solid #cfd3c9;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13.5px;
+  font-weight: 650;
+  transition: background 0.15s ease;
+}
+
+.btn-copy-caption:hover {
+  background: var(--soft);
+}
+
+

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { COUNTRIES, COUNTRY_BY_CODE } from './data/countries';
 import {
+  computeOptimizationLevers,
   evaluateInsideOnePercent,
   evaluateProfileForCountry,
+  getArchetype,
   percentileToIncome,
   usdMonthlyToDisplayAmount,
   type UserProfile,
@@ -12,12 +14,13 @@ import {
   BookIcon,
   BrandLogo,
   ChevronRightIcon,
+  LockIcon,
   ShareIcon,
   ShieldIcon,
 } from './components/Icons';
 import { type GlobalModalKind, Modals } from './components/Modals';
 import { ProfileSidebar } from './components/ProfileSidebar';
-import { ResultCards } from './components/ResultCards';
+import { type GeoPassportSummary, ResultCards } from './components/ResultCards';
 import { ShareModal } from './components/ShareModal';
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -34,6 +37,7 @@ const DEFAULT_PROFILE: UserProfile = {
   marriage: 'never',
   livingTogether: 'never',
   worldMode: 'ppp',
+  incomePeerMode: 'all',
   weightPreset: 'realistic',
 };
 
@@ -51,6 +55,44 @@ export function App() {
 
   const insideEval = useMemo(
     () => evaluateInsideOnePercent(profile, evalData),
+    [profile, evalData]
+  );
+
+  // Single 106-country evaluation shared across Geo-Arbitrage Passport, Share PNG, and Country Table
+  const allCountryRows = useMemo(() => {
+    const usdMo = evalData.incomeUsdMonthly;
+    return COUNTRIES.map((c) => evaluateProfileForCountry(profile, c, usdMo));
+  }, [profile, evalData.incomeUsdMonthly]);
+
+  const geoSummary = useMemo<GeoPassportSummary>(() => {
+    const top1 = allCountryRows.filter((r) => r.isOnePercent);
+    const top001 = allCountryRows.filter((r) => r.compositeTopPct <= 0.01);
+    const richestTop1 =
+      top1.length > 0
+        ? [...top1].sort((a, b) => b.country.incomeUsdMo[2] - a.country.incomeUsdMo[2])[0]
+        : null;
+    const best = [...allCountryRows].sort(
+      (a, b) => a.compositeTopPct - b.compositeTopPct
+    )[0];
+
+    return {
+      totalCountries: COUNTRIES.length,
+      top1Count: top1.length,
+      top001Count: top001.length,
+      richestTop1Name: richestTop1 ? richestTop1.country.name : null,
+      bestCountryName: best.country.name,
+      bestCountryCode: best.country.code,
+      bestCountryTopPct: best.compositeTopPct,
+    };
+  }, [allCountryRows]);
+
+  const archetype = useMemo(
+    () => getArchetype(evalData, insideEval, insideMode),
+    [evalData, insideEval, insideMode]
+  );
+
+  const levers = useMemo(
+    () => computeOptimizationLevers(profile, evalData),
     [profile, evalData]
   );
 
@@ -179,7 +221,7 @@ export function App() {
     const heightCm = Math.round((htMean + 1.75 * htSd) * 10) / 10;
     const optBmi = profile.sex === 'm' ? 22.5 : 21.1;
     const weightKg = Math.round(optBmi * Math.pow(heightCm / 100, 2) * 10) / 10;
-    const usdMo = percentileToIncome(0.985, country.incomeUsdMo, country.paretoAlpha);
+    const usdMo = percentileToIncome(0.985, evalData.activeIncomeKnotsUsdMo, country.paretoAlpha);
     const dispAmt = Math.round(usdMonthlyToDisplayAmount(usdMo, profile, country));
 
     setProfile((prev) => ({
@@ -191,6 +233,10 @@ export function App() {
       marriage: 'now',
       livingTogether: 'now',
     }));
+  };
+
+  const handleApplyPreset = (presetProfile: Partial<UserProfile>) => {
+    setProfile((prev) => ({ ...prev, ...presetProfile }));
   };
 
   const handleApplyMinTop1Income = () => {
@@ -257,6 +303,23 @@ export function App() {
             <BookIcon />
             <span>Math &amp; sources</span>
           </button>
+
+          {!insideMode && !evalData.isOnePercent && (
+            <button
+              type="button"
+              id="btn-topbar-locked-1pct"
+              className="topbar-inside-link locked"
+              title="Reach Top 1% in your country to unlock the Inside-1% view"
+              onClick={() => {
+                document
+                  .getElementById('inside-1pct-locked-strip')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+            >
+              <LockIcon size={13} />
+              <span>Inside 1%</span>
+            </button>
+          )}
 
           {!insideMode && evalData.isOnePercent && (
             <a
@@ -337,22 +400,28 @@ export function App() {
           onReset={handleReset}
           onRandom={handleRandomProfile}
           onSimulateOnePercent={handleSimulateOnePercent}
+          onApplyPreset={handleApplyPreset}
         />
 
         <ResultCards
           profile={profile}
           evalData={evalData}
           insideEval={insideEval}
+          archetype={archetype}
+          levers={levers}
+          geoSummary={geoSummary}
           insideMode={insideMode}
           onUpdateProfile={handleUpdate}
           onOpenModal={(kind) => setModal(kind)}
           onEnterInsideMode={handleEnterInsideMode}
           onExitInsideMode={handleExitInsideMode}
+          onSimulateOnePercent={handleSimulateOnePercent}
         />
       </main>
 
       <CountriesSection
         profile={profile}
+        allRows={allCountryRows}
         currentEval={evalData}
         currentInsideEval={insideEval}
         insideMode={insideMode}
@@ -377,6 +446,9 @@ export function App() {
         profile={profile}
         evalData={evalData}
         insideEval={insideEval}
+        archetype={archetype}
+        levers={levers}
+        geoSummary={geoSummary}
         insideMode={insideMode}
         onClose={() => setModal(null)}
       />

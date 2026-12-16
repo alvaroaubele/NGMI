@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { COUNTRIES, type Region } from '../data/countries';
 import {
   evaluateInsideOnePercent,
-  evaluateProfileForCountry,
   formatCompactPercent,
   formatTopOrBottom,
   type FullEvaluation,
@@ -13,6 +12,7 @@ import { ChevronRightIcon, FlagIcon, GlobeIcon, SearchIcon, SparkIcon } from './
 
 interface CountriesSectionProps {
   profile: UserProfile;
+  allRows: FullEvaluation[];
   currentEval: FullEvaluation;
   currentInsideEval: InsideOnePercentEvaluation;
   insideMode: boolean;
@@ -36,6 +36,7 @@ const REGIONS: ('All' | Region)[] = [
 
 export const CountriesSection: React.FC<CountriesSectionProps> = ({
   profile,
+  allRows,
   currentEval,
   currentInsideEval,
   insideMode,
@@ -50,12 +51,6 @@ export const CountriesSection: React.FC<CountriesSectionProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>('featured');
   const [sortAsc, setSortAsc] = useState(true);
-
-  // Evaluate user's current USD income across all countries
-  const allRows = useMemo(() => {
-    const usdMo = currentEval.incomeUsdMonthly;
-    return COUNTRIES.map((c) => evaluateProfileForCountry(profile, c, usdMo));
-  }, [profile, currentEval.incomeUsdMonthly]);
 
   const top1Countries = useMemo(
     () =>
